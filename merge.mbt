@@ -1,5 +1,5 @@
 ///|
-/// The input whose timestamps decrease.
+/// One of the two input sequences.
 #derive(Eq, Debug)
 pub(all) enum Input {
   Events

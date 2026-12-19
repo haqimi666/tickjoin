@@ -1,10 +1,12 @@
 import {
   "moonbitlang/core/bigint",
+  "moonbitlang/core/int",
+  "moonbitlang/core/int64",
+  "moonbitlang/core/sorted_map",
 }
 
 import {
   "moonbitlang/core/bench",
   "moonbitlang/core/debug",
-  "moonbitlang/core/int64",
   "moonbitlang/core/uint64",
 } for "test"
