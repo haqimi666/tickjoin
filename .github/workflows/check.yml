@@ -49,3 +49,13 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/arrow-env"
           "$RUNNER_TEMP/arrow-env/bin/python" -m pip install --only-binary=:all: --no-deps pyarrow==23.0.1
           "$RUNNER_TEMP/arrow-env/bin/python" verify.py
+      - name: Build and verify the offline workbench
+        if: matrix.target == 'js'
+        working-directory: lab
+        run: |
+          moon fmt --check
+          moon check . --target js --deny-warn
+          moon info . && git diff --exit-code
+          python3 build.py
+          node --check ui.mjs
+          node verify.mjs

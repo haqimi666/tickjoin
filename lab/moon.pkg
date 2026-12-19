@@ -1,0 +1,13 @@
+import {
+  "haqimi666/tickjoin",
+  "moonbitlang/core/bigint",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
+  "moonbitlang/core/uint64",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

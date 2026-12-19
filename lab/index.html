@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' data:; style-src 'self' 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>TickJoin · 时间对齐工作台</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true">
+        <rect width="36" height="36" rx="10" fill="#087568"/>
+        <path d="M6 11h9l7 14h8M6 25h6l7-14h11" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" opacity=".9"/>
+        <circle cx="13.8" cy="11" r="3.6" fill="#b7f3dc" stroke="#087568" stroke-width="1.4"/>
+        <circle cx="22.6" cy="25" r="3.6" fill="#ffcf8d" stroke="#087568" stroke-width="1.4"/>
+      </svg>
+      <b>TickJoin</b><span>时间对齐工作台</span>
+    </div>
+    <div class="actions">
+      <span class="local"><i></i>本地运行</span>
+      <button id="edit"><svg viewBox="0 0 24 24"><path d="M8 6l-6 6 6 6m8-12 6 6-6 6m-2-15-4 18"/></svg>编辑数据</button>
+      <button id="save" class="strong"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>导出结果</button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <div class="heading">
+    <div>
+      <h1 id="title">设备功率</h1>
+      <p id="subtitle">按任务发生的时间，查找同一设备的功率读数。</p>
+    </div>
+    <div class="actions">
+      <button id="reset"><svg viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>重置示例</button>
+      <button id="capture"><svg viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg><span>采集帧回调</span></button>
+    </div>
+  </div>
+  <p id="message" role="alert" hidden></p>
+  <section class="card settings" aria-label="匹配设置">
+    <div class="option">
+      <span class="caption" id="dir-label">匹配方向</span>
+      <div class="switch" role="group" aria-labelledby="dir-label" id="direction">
+        <button data-dir="backward" aria-pressed="true">回看</button>
+        <button data-dir="forward" aria-pressed="false">查未来</button>
+        <button data-dir="nearest" aria-pressed="false">最近</button>
+      </div>
+    </div>
+    <label class="option"><span class="caption">最大时差</span>
+      <span class="numeric"><input id="limit" inputmode="numeric" value="4" placeholder="不限" aria-label="最大时差"><span class="unit"></span></span>
+    </label>
+    <label class="check"><input type="checkbox" id="allow" checked>允许同刻</label>
+    <label class="option" id="tie-wrap"><span class="caption">等距优先</span>
+      <select id="tie" aria-label="等距优先" disabled><option value="earlier">较早</option><option value="later">较晚</option></select>
+    </label>
+    <div class="tally" aria-live="polite"><span>匹配 <b id="total"></b></span><span>取未来 <b id="future"></b></span></div>
+  </section>
+  <div class="grid">
+    <section class="card timeline">
+      <div class="card-head">
+        <h2>时间轴 <span id="key" class="tag"></span></h2>
+        <div class="legend"><span><i class="diamond"></i>事件</span><span><i class="circle"></i>采样</span><span><i class="hatch"></i>缺测</span></div>
+      </div>
+      <div id="plot"></div>
+      <div class="under"><span id="origin"></span><span>点选事件查看读数 · # 原行号 · × 同刻采样数</span></div>
+    </section>
+    <section class="card choice">
+      <div class="card-head"><h2>选中事件</h2><span id="selected-id" class="tag"></span></div>
+      <h3 id="selected"></h3>
+      <div class="hero"><strong id="value"></strong><span id="relation"></span></div>
+      <p id="why"></p>
+      <dl id="neighbors"></dl>
+    </section>
+    <section class="card rows">
+      <div class="card-head"><h2>事件明细 <span id="n-events"></span></h2><span id="counts"></span></div>
+      <div class="scroller"><table>
+        <thead><tr><th>事件</th><th>键</th><th>时间</th><th>采样行</th><th>时差</th><th>结果</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div class="advice"><span id="achievable"></span><button id="apply" class="link"></button></div>
+    </section>
+    <section class="card coverage">
+      <div class="card-head"><h2>区间读数</h2><span id="window"></span></div>
+      <label class="option"><span class="caption">保持时长</span>
+        <span class="numeric"><input id="hold" value="4" inputmode="numeric" placeholder="不限" aria-label="保持时长"><span class="unit"></span></span>
+      </label>
+      <div class="hero"><strong id="mean"></strong><span>有效时段均值</span></div>
+      <div class="meter"><div id="filled"></div></div>
+      <div class="durations"><span id="known"></span><span id="missing"></span></div>
+      <p id="summary"></p>
+      <details><summary>查看分段与原始行</summary><div id="parts"></div></details>
+    </section>
+  </div>
+  <footer>TickJoin · MoonBit <span>所有计算在当前页面完成</span></footer>
+</main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <div class="card-head"><h2 id="editor-title">编辑两组记录</h2><button class="link" id="close">关闭</button></div>
+  <p>用同一时钟和单位。时间、整数读数都写成带引号的十进制字符串，读数未知时填 null。区间采用左闭右开，行号从 0 开始。</p>
+  <textarea id="raw" aria-label="输入 JSON" spellcheck="false"></textarea>
+  <p id="error" role="alert" hidden></p>
+  <div class="actions"><span>最多 128 条事件和 512 条采样</span><button id="load" class="strong">应用数据</button></div>
+</dialog>
+<noscript>需要在浏览器中启用 JavaScript 才能运行本地计算。</noscript>
+<script type="module" src="ui.mjs"></script>
+</body>
+</html>

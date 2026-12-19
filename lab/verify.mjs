@@ -1,0 +1,167 @@
+// Import the modules in the built page, not a second build of the library.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const html = readFileSync(new URL("_build/TickJoin.html", import.meta.url), "utf8");
+assert(!/<(?:link|script|img)\s[^>]*\b(?:src|href)\s*=/i.test(html));
+const imports = [...html.matchAll(/from "(data:text\/javascript;base64,[^"]+)"/g)];
+assert.equal(imports.length, 3);
+const modules = Object.assign({}, ...(await Promise.all(imports.map((m) => import(m[1])))));
+const { analyze, chart, formatMean, example, collectFrames } = modules;
+const run = (data) => JSON.parse(analyze(JSON.stringify({ ...example, ...data })));
+const guide = readFileSync(new URL("README.md", import.meta.url), "utf8");
+const valve = JSON.parse(guide.match(/```json\s+([\s\S]+?)\s+```/)[1]);
+const check = JSON.parse(analyze(JSON.stringify(valve)));
+assert.deepEqual(check.decisions[0].hit, { row: 1, time: "12", distance: "2" });
+assert.equal(check.window.mean, "20");
+assert.equal(check.window.missing, "2");
+const base = run({});
+assert.deepEqual([base.matched, base.future, base.reachable, base.threshold], [4, 0, 5, "5"]);
+assert.deepEqual(
+  base.decisions.map((d) => d.hit?.row),
+  [2, 3, 1, 3, undefined, undefined],
+);
+assert.deepEqual(base.decisions[4].rejected, { row: 4, time: "109", distance: "5" });
+assert.equal(base.decisions[5].status, "unknown_key");
+assert.deepEqual(base.window, {
+  known: "12",
+  missing: "1",
+  sum: "864",
+  mean: "72",
+  parts: [
+    { start: "100", stop: "104", row: 2 },
+    { start: "104", stop: "105" },
+    { start: "105", stop: "109", row: 3 },
+    { start: "109", stop: "113", row: 4 },
+  ],
+});
+assert.equal(run({ tolerance: "3" }).matched, 3);
+assert.equal(run({ tolerance: base.threshold }).matched, base.reachable);
+assert.equal(run({ tolerance: "0" }).matched, 1);
+assert.equal(run({ allow_exact: false, tolerance: "0" }).matched, 0);
+assert.equal(run({ direction: "forward" }).decisions[1].hit.row, 0);
+for (const later of [false, true]) {
+  const nearest = run({ direction: "nearest", later, selected: 3 });
+  assert.equal(nearest.decisions[0].hit.row, 0);
+  assert.equal(nearest.decisions[3].hit.row, later ? 4 : 3);
+  assert.equal(nearest.future, later ? 2 : 1);
+}
+const strict = run({ direction: "nearest", allow_exact: false, selected: 1, tolerance: "3" });
+assert.equal(strict.decisions[1].rejected.row, 4);
+assert.deepEqual([strict.evidence.first, strict.evidence.last], [0, 3]);
+assert.equal(run({ samples: [] }).reachable, 0);
+assert.equal(run({ hold: "0" }).window.missing, "13");
+for (const value of ["0", null]) {
+  const result = run({ samples: [{ time: "100", key: "A", value }], hold: "" });
+  assert.equal(result.decisions[0].hit.row, 0);
+  assert.equal(result.window.known, value === null ? "0" : "13");
+  assert.equal(formatMean(result.window), value);
+}
+
+const min = "-9223372036854775808",
+  max = "9223372036854775807",
+  span = "18446744073709551615";
+const edge = {
+  ...example,
+  start: min,
+  stop: max,
+  tolerance: span,
+  hold: "",
+  events: [{ key: "", time: max }],
+  samples: [{ key: "", time: min, value: max }],
+};
+for (const value of [min, max]) {
+  const result = run({ ...edge, samples: [{ ...edge.samples[0], value }] });
+  assert.equal(result.decisions[0].hit.distance, span);
+  assert.equal(result.window.sum, String(BigInt(span) * BigInt(value)));
+  assert.equal(result.window.mean, value);
+  assert.equal(formatMean(result.window), value);
+}
+assert.equal(
+  run({ ...edge, events: [{ key: "", time: min }], allow_exact: false }).decisions[0].status,
+  "exact_excluded",
+);
+assert.equal(run({ ...edge, direction: "forward" }).decisions[0].status, "no_candidate");
+assert.equal(formatMean({ sum: "-1", known: "8" }), "-0.125");
+assert.equal(formatMean({ sum: "-1", known: "3" }), "-0.333333…");
+assert.equal(formatMean({ sum: "1", known: span }), "0.0000000000000000000542101…");
+
+const dense = {
+  ...example,
+  events: Array(128).fill(example.events[0]),
+  samples: Array(512).fill(example.samples[2]),
+  selected: 127,
+};
+assert.equal(run(dense).matched, 128);
+for (const patch of [
+  { events: [] },
+  { selected: -1 },
+  { selected: 0.5 },
+  { selected: 6 },
+  { start: "113" },
+  { stop: "90" },
+  { start: "-9223372036854775809" },
+  { stop: "9223372036854775808" },
+  { direction: "both" },
+  { hold: "-1" },
+  { tolerance: "18446744073709551616" },
+  { tolerance: "1e2" },
+  { tolerance: "0".repeat(25) },
+  { allow_exact: "true" },
+  { later: 1 },
+  { events: [{ key: null, time: "100" }] },
+  { samples: [{ key: "A", time: 100, value: "0" }] },
+  { samples: [{ key: "A", time: "100", value: 2 }] },
+  { samples: [{ key: "A", time: "-" }] },
+  { events: [...dense.events, example.events[0]] },
+  { samples: [...dense.samples, example.samples[0]] },
+])
+  assert.ok(run(patch).error, JSON.stringify(patch).slice(0, 120));
+for (const raw of ["{", JSON.stringify(example).replace("{", '{"selected":0,')]) {
+  assert.ok(JSON.parse(analyze(raw)).error);
+}
+
+for (const model of [example, edge, dense, { ...example, selected: 5 }, { ...example, unit: "<x>&" }]) {
+  const report = run(model);
+  for (const width of [250, 331, 880, 1350]) {
+    const { svg } = chart(model, report, width);
+    assert.ok(svg.startsWith("<svg") && svg.endsWith("</svg>"));
+    assert(!/NaN|Infinity|<x>/.test(svg));
+    assert.ok(svg.includes(`data-jump="${model.selected}"`));
+  }
+}
+
+// Reproduce a timer firing before the very first frame. Its match must be
+// preserved even though there is no preceding frame to supply an interval.
+let elapsed = 0,
+  frame,
+  timer;
+const capture = collectFrames({
+  performance: { now: () => elapsed },
+  requestAnimationFrame: (fn) => {
+    frame = fn;
+  },
+  cancelAnimationFrame() {},
+  setTimeout(fn, ms) {
+    if (ms < 1000) timer = fn;
+  },
+  clearTimeout() {},
+});
+for (let i = 0; i < 6; i++) {
+  elapsed += 34;
+  timer();
+  elapsed += 4;
+  frame();
+}
+const trace = await capture;
+assert.equal(trace.samples[0].value, null);
+assert.equal(trace.samples[1].value, "38000");
+const measured = run(trace);
+assert.equal(measured.future, 6);
+assert.deepEqual(
+  measured.decisions.map((d) => d.hit.row),
+  [0, 1, 2, 3, 4, 5],
+);
+console.log(
+  "Offline page passed: selection, intervals, clocks, validation, charts and frame callbacks.",
+);
