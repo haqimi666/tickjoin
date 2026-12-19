@@ -40,7 +40,7 @@ node align.mjs commands.arrow readings.arrow response.arrow --direction forward 
 | `exact_excluded` | 排除同刻后，指定方向没有剩余候选 |
 | `too_far` | 按方向和同刻规则选出的最近候选超出时差上限 |
 
-使用 [adapter.mbt](adapter.mbt) 的 `annotate` 可以分别指定两张表的键和时间列。这个示例会将文件读入内存，支持的 IPC 类型、编码和大小限制以 MoonArrow 为准。大文件分批在线处理可使用核心库的 `Stream` 接口。
+使用 [adapter.mbt](adapter.mbt) 的 `annotate` 可以分别指定两张表的键和时间列。这个示例会将文件读入内存，支持的 IPC 类型、编码和大小限制以 MoonArrow 为准。0.2.3 可保留表结构和字段上的 UTF-8 元数据，遇到文件尾或消息级自定义元数据、压缩数据、Float16 或 Decimal 列会报错。大文件分批在线处理可使用核心库的 `Stream` 接口。
 
 ## 用另一种实现写入和复读
 

@@ -1,6 +1,6 @@
 import { analyze } from "./_build/js/release/build/local/tickjoin_lab/tickjoin_lab.js";
 import { chart, formatMean, escapeText as esc } from "./chart.mjs";
-import { example, collectFrames } from "./records.mjs";
+import { example, collectFrames, readRecords, writeRecords } from "./records.mjs";
 
 const el = (id) => document.getElementById(id);
 const text = (id, value) => {
@@ -26,36 +26,10 @@ function message(error = "") {
   text("message", error);
 }
 
-function run(model, raw = JSON.stringify(model)) {
-  if (raw.length > 250000) throw new Error("演示输入最多为 250,000 个字符。");
-  if (!Number.isInteger(model?.selected)) throw new Error("selected 应为事件原始行号，从 0 开始。");
-  const response = JSON.parse(analyze(raw));
-  if (response.error) throw new Error(response.error);
-  for (const [name, max] of [
-    ["title", 48],
-    ["unit", 10],
-    ["measure", 12],
-    ["note", 180],
-  ]) {
-    if (typeof model[name] !== "string" || model[name].length > max) {
-      throw new Error(`${name} 应为不超过 ${max} 个字符的字符串。`);
-    }
-  }
-  for (const item of model.events.concat(model.samples)) {
-    if (
-      item.key.length > 64 ||
-      (item.name != null && (typeof item.name !== "string" || item.name.length > 64))
-    ) {
-      throw new Error("键和名称应为 64 个字符以内的字符串。");
-    }
-  }
-  return response;
-}
-
-function setModel(model, raw) {
-  const next = run(model, raw);
-  data = model;
-  report = next;
+function showRecords(raw) {
+  const next = readRecords(raw, analyze);
+  data = next.input;
+  report = next.result;
   message();
   el("limit").value = data.tolerance;
   el("hold").value = data.hold;
@@ -67,6 +41,10 @@ function setModel(model, raw) {
     field.style.setProperty("--digits", Math.min(24, field.value.length + 1) + "ch");
   }
   render();
+}
+
+function setModel(model) {
+  showRecords(JSON.stringify(model));
 }
 
 function refresh(change) {
@@ -268,8 +246,7 @@ for (const id of ["tie", "allow"]) el(id).onchange = () => refresh({});
 el("apply").onclick = () => refresh({ tolerance: report.threshold });
 el("reset").onclick = () => setModel({ ...example });
 el("edit").onclick = () => {
-  const pretty = JSON.stringify(data, null, 2);
-  el("raw").value = pretty.length > 250000 ? JSON.stringify(data) : pretty;
+  el("raw").value = writeRecords(data);
   el("error").hidden = true;
   el("editor").showModal();
 };
@@ -277,8 +254,7 @@ el("close").onclick = () => el("editor").close();
 el("load").onclick = () => {
   const raw = el("raw").value;
   try {
-    if (raw.length > 250000) throw new Error("演示输入最多为 250,000 个字符。");
-    setModel(JSON.parse(raw), raw);
+    showRecords(raw);
     el("editor").close();
   } catch (e) {
     text("error", e instanceof SyntaxError ? "无法解析 JSON，请检查引号和逗号。" : e.message);
@@ -287,7 +263,7 @@ el("load").onclick = () => {
 };
 el("save").onclick = () => {
   if (!refresh({})) return;
-  const blob = new Blob([JSON.stringify({ input: data, result: report }, null, 2)], {
+  const blob = new Blob([writeRecords(data, report)], {
     type: "application/json",
   });
   const a = document.createElement("a");

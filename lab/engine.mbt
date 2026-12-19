@@ -256,9 +256,15 @@ priv struct Problem {
 /// Run the same public operations used by command-line consumers.
 #export_name("analyze")
 pub fn evaluate(input : String) -> String {
-  let request : Request = @json.from_json(
-    @json.parse(input, reject_duplicate_keys=true),
-  ) catch {
+  let request : Request = try {
+    let parsed = @json.parse(input, reject_duplicate_keys=true)
+    // Replaying an export uses the original input, never a cached decision.
+    let model = match parsed {
+      { "input": source, "result": _, .. } => source
+      _ => parsed
+    }
+    @json.from_json(model)
+  } catch {
     _ =>
       return @json.to_json(Problem::{
         error: "请检查 JSON 格式，时间和读数需用引号括起",

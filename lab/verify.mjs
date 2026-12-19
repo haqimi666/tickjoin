@@ -7,7 +7,7 @@ assert(!/<(?:link|script|img)\s[^>]*\b(?:src|href)\s*=/i.test(html));
 const imports = [...html.matchAll(/from "(data:text\/javascript;base64,[^"]+)"/g)];
 assert.equal(imports.length, 3);
 const modules = Object.assign({}, ...(await Promise.all(imports.map((m) => import(m[1])))));
-const { analyze, chart, formatMean, example, collectFrames } = modules;
+const { analyze, chart, formatMean, example, collectFrames, readRecords, writeRecords } = modules;
 const run = (data) => JSON.parse(analyze(JSON.stringify({ ...example, ...data })));
 const guide = readFileSync(new URL("README.md", import.meta.url), "utf8");
 const valve = JSON.parse(guide.match(/```json\s+([\s\S]+?)\s+```/)[1]);
@@ -15,6 +15,50 @@ const check = JSON.parse(analyze(JSON.stringify(valve)));
 assert.deepEqual(check.decisions[0].hit, { row: 1, time: "12", distance: "2" });
 assert.equal(check.window.mean, "20");
 assert.equal(check.window.missing, "2");
+// A compact record set used to fit while the input in its export did not.
+const key = "\x01".repeat(64);
+const long = {
+  ...example,
+  events: [{ key, time: "101" }],
+  samples: Array(512).fill({ key, time: "100".padStart(24, "0"), value: "1".padStart(24, "0") }),
+};
+const crowded = {
+  ...long,
+  events: Array(128).fill({ key, time: "101".padStart(24, "0"), name: "\x02".repeat(64) }),
+  title: "\x03".repeat(48),
+  note: "\x04".repeat(180),
+  unit: "\x05".repeat(10),
+  measure: "\x06".repeat(12),
+};
+assert.ok(JSON.stringify(long).length < 250000);
+assert.ok(JSON.stringify(long, null, 2).length > 250000);
+for (const input of [example, valve, long, crowded, { ...example, samples: [] }]) {
+  const actual = readRecords(writeRecords(input), analyze);
+  assert.deepEqual(actual.input, input);
+  const saved = writeRecords(actual.input, actual.result);
+  assert.ok(saved.length < 1_000_000);
+  assert.deepEqual(readRecords(saved, analyze), actual);
+  assert.deepEqual(readRecords(JSON.stringify(JSON.parse(saved).input, null, 2), analyze), actual);
+  const legacy = JSON.stringify({ input, result: { matched: -1 } }, null, 2);
+  assert.deepEqual(readRecords(legacy, analyze), actual);
+}
+const extras = { ...example, other: "not a workbench field" };
+assert.deepEqual(readRecords(JSON.stringify(extras), analyze).input, example);
+const duplicate = JSON.stringify({ input: example, result: {} }).replace(
+  '{"title"',
+  '{"selected":1,"title"',
+);
+assert.throws(() => readRecords(duplicate, analyze), /JSON/);
+assert.throws(() => readRecords(" ".repeat(1000001), analyze), /1,000,000/);
+for (const bad of [
+  { title: 0 },
+  { selected: 2.5 },
+  { measure: "x".repeat(13) },
+  { events: [{ key, time: "0", name: "x".repeat(65) }] },
+  { samples: [{ key: key + "a", time: "0", value: null }] },
+]) {
+  assert.throws(() => readRecords(JSON.stringify({ ...example, ...bad }), analyze));
+}
 const base = run({});
 assert.deepEqual([base.matched, base.future, base.reachable, base.threshold], [4, 0, 5, "5"]);
 assert.deepEqual(
@@ -163,5 +207,5 @@ assert.deepEqual(
   [0, 1, 2, 3, 4, 5],
 );
 console.log(
-  "Offline page passed: selection, intervals, clocks, validation, charts and frame callbacks.",
+  "Offline page passed: selection, intervals, clocks, validation, replay, charts and frame callbacks.",
 );

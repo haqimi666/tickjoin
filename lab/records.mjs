@@ -84,3 +84,83 @@ export function collectFrames(host = globalThis) {
     pulse = host.setTimeout(timer, 28);
   });
 }
+
+// Bound pasted text before parsing it. Keep only the fields consumed by
+// the workbench, so exports have a bounded size even with escaped labels.
+const pasteLimit = 1_000_000;
+
+export function readRecords(raw, analyze) {
+  if (raw.length > pasteLimit) throw new Error("一次最多粘贴 1,000,000 个字符。");
+  const record = JSON.parse(raw);
+  const model =
+    record &&
+    typeof record === "object" &&
+    Object.hasOwn(record, "input") &&
+    Object.hasOwn(record, "result")
+      ? record.input
+      : record;
+  if (!Number.isInteger(model?.selected)) throw new Error("selected 应为事件原始行号，从 0 开始。");
+
+  // Pass the original text through the duplicate-key check as well.
+  const result = JSON.parse(analyze(raw));
+  if (result.error) throw new Error(result.error);
+  for (const [name, max] of [
+    ["title", 48],
+    ["unit", 10],
+    ["measure", 12],
+    ["note", 180],
+  ]) {
+    if (typeof model[name] !== "string" || model[name].length > max) {
+      throw new Error(`${name} 应为不超过 ${max} 个字符的字符串。`);
+    }
+  }
+  const {
+    title,
+    note,
+    unit,
+    measure,
+    start,
+    stop,
+    direction,
+    tolerance,
+    hold,
+    allow_exact,
+    later,
+    selected,
+  } = model;
+  const events = model.events.map(({ key, time, name }) => {
+    if (key.length > 64 || (name != null && (typeof name !== "string" || name.length > 64))) {
+      throw new Error("事件键和名称应为 64 个字符以内的字符串。");
+    }
+    return name == null ? { key, time } : { key, time, name };
+  });
+  const samples = model.samples.map(({ key, time, value }) => {
+    if (key.length > 64) throw new Error("采样键不能超过 64 个字符。");
+    return { key, time, value };
+  });
+  const input = {
+    title,
+    note,
+    unit,
+    measure,
+    start,
+    stop,
+    direction,
+    tolerance,
+    hold,
+    allow_exact,
+    later,
+    selected,
+    events,
+    samples,
+  };
+  return { input, result };
+}
+
+// Use the same serializer for the editor and the exported result. Large
+// captures stay compact even when their indented form is much larger.
+export function writeRecords(input, result) {
+  const value = result === undefined ? input : { input, result };
+  const pretty = JSON.stringify(value, null, 2);
+  return pretty.length > 250_000 ? JSON.stringify(value) : pretty;
+}
