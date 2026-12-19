@@ -18,6 +18,18 @@ pub fn tick(String, Int64) -> Tick
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub struct Counts {
+  earlier : Int32
+  same : Int32
+  later : Int32
+  unknown_key : Int32
+  no_candidate : Int32
+  exact_excluded : Int32
+  too_far : Int32
+}
+pub fn Counts::matched(Self) -> Int32
+
 pub struct Coverage {
   covered : UInt64
   missing : UInt64
@@ -41,6 +53,21 @@ pub struct Emission {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct Explanation {
+  before : Hit?
+  same : SameTime?
+  after : Hit?
+  result : Result[Hit, Miss]
+}
+
+pub struct GapProfile {
+  policy : Policy
+  // private fields
+}
+pub fn GapProfile::counts(Self, tolerance? : UInt64) -> Counts
+pub fn GapProfile::min_tolerance(Self, UInt32) -> UInt64?
+
+#derive(Eq, @debug.Debug)
 pub struct Hit {
   row : Int32
   time : Int64
@@ -51,9 +78,11 @@ pub struct Index {
   // private fields
 }
 pub fn Index::cover(Self, String, Int64, Int64, hold_for? : UInt64) -> Result[Coverage, InvalidInterval]
+pub fn Index::explain(Self, Tick, policy? : Policy) -> Explanation
 pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
 pub fn Index::meter(Self, String, (Int32) -> Int64?, hold_for? : UInt64) -> Meter
 pub fn Index::new(Array[Tick]) -> Self
+pub fn Index::profile(Self, Array[Tick], policy? : Policy) -> GapProfile
 
 #derive(Eq, @debug.Debug)
 pub(all) enum Input {
@@ -81,6 +110,14 @@ pub struct Meter {
 pub fn Meter::integrate(Self, Int64, Int64) -> Result[Integral, InvalidInterval]
 
 #derive(Eq, @debug.Debug)
+pub(all) enum Miss {
+  UnknownKey
+  NoCandidate
+  ExactExcluded
+  TooFar(Hit)
+}
+
+#derive(Eq, @debug.Debug)
 pub struct OrderError {
   input : Input
   row : Int32
@@ -106,6 +143,12 @@ pub struct Progress {
   events_through : Int64?
   samples_through : Int64?
   closed : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub struct SameTime {
+  first : Int32
+  last : Int32
 }
 
 #derive(Eq, @debug.Debug)

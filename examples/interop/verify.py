@@ -61,6 +61,13 @@ def check(folder):
     assert result["tj_gap"].to_pylist() == [2, 0, 0, None, None]
     watts = samples["watts"].take(result["tj_row"]).to_pylist()
     assert watts == [60, 155, 86, None, None]
+    details, _ = align(left, right, folder / "details.arrow",
+                       "--tolerance", "003", "--status")
+    assert details["tj_status"].to_pylist() == [
+        "earlier", "same", "same", "unknown_key", "too_far",
+    ]
+    assert not details.schema.field("tj_status").nullable
+    assert details.drop(["tj_status"]).equals(result, check_metadata=True)
     original = out.read_bytes()
     align(left, right, out, error="EEXIST")
     assert original == out.read_bytes()
@@ -72,6 +79,7 @@ def check(folder):
     align(left, right, bad, "--tolerance", "18446744073709551616",
           error="distance")
     align(left, right, bad, "--later", error="nearest")
+    align(left, right, bad, "--tolerance", "3_4", error="distance")
     write(right, samples.set_column(1, "time", samples["time"].cast(pa.int64())), 2)
     align(left, right, bad, error="clocks")
     assert not bad.exists()
@@ -81,6 +89,10 @@ def check(folder):
     write(right, pa.table({"key": ["k"], "time": [-(2**63)]}), 1)
     wide, _ = align(left, right, folder / "wide.arrow", "--tolerance", str(2**64 - 1))
     assert wide["tj_gap"].to_pylist() == [2**64 - 1]
+    duplicate = folder / "duplicate.arrow"
+    write(duplicate, pa.table([["A"], [1], [1], [2]], names=["key", "time", "a", "a"]), 1)
+    align(duplicate, right, bad, error="duplicate field: a")
+    align(left, duplicate, bad, error="duplicate field: a")
     write(right, pa.table({"key": ["k", "k"], "time": [4, None]}), 1)
     align(left, right, bad, error="sample row 1 has a null time")
     assert not bad.exists()

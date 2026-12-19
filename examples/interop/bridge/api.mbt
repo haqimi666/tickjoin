@@ -13,6 +13,7 @@ pub fn join_ipc(
   limit : String,
   allow_exact : Bool,
   later : Bool,
+  status : Bool,
 ) -> Bytes {
   let direction : @tickjoin.Direction = match direction {
     "backward" => Backward
@@ -23,11 +24,11 @@ pub fn join_ipc(
   let tolerance = if limit == "" {
     None
   } else {
+    if !limit.iter().all(c => c >= '0' && c <= '9') {
+      return reject("expected an unsigned decimal distance")
+    }
     let distance = @string.parse_uint64(limit, radix=10) catch {
       _ => return reject("expected an unsigned decimal distance")
-    }
-    if distance.to_string() != limit {
-      return reject("expected a canonical decimal distance")
     }
     Some(distance)
   }
@@ -40,7 +41,7 @@ pub fn join_ipc(
   try {
     let events = @arrow.Table::from_file(left)
     let samples = @arrow.Table::from_file(right)
-    @adapter.annotate(events, samples, policy=options).to_file()
+    @adapter.annotate(events, samples, policy=options, status~).to_file()
   } catch {
     e => reject(@debug.to_string(e))
   }

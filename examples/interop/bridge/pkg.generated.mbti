@@ -2,7 +2,7 @@
 package "local/tickjoin_arrow/bridge"
 
 // Values
-pub fn join_ipc(Bytes, Bytes, String, String, Bool, Bool) -> Bytes
+pub fn join_ipc(Bytes, Bytes, String, String, Bool, Bool, Bool) -> Bytes
 
 // Errors
 

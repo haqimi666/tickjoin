@@ -40,6 +40,12 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 - 时间差以 `UInt64` 表示，从最小到最大的 `Int64` 仍可精确表示。索引不保存调用方的数组引用。
 - 样本按键分组，每组按时间、行号排序。若共有 m 条采样，建索引最坏需 O(m log m) 次比较。查询在对应组的不同时刻上做二分查找。
 
+## 没有匹配时怎样排查
+
+`index.explain` 返回严格早于、正好同刻和严格晚于事件的原始行信息。只有 `result` 为 `Ok` 时才能使用它匹配到的行。缺测可能是找不到键、所需方向没有候选、排除同刻后没有候选，或候选超过时间限制。超过时间限制时还会返回被拒绝的那一行和实际时间差。
+
+对一批事件，`index.profile` 汇总距离分布。`counts` 可以分别数出早于、同刻、晚于的匹配数，以及每种缺测数。`min_tolerance` 给出至少匹配指定条数所需的最小时间差上限。缺少对应设备的采样时，放宽时差也无济于事。[可运行的例子](guide.mbt.md)展示了这个区别。
+
 ## 一段时间内的有效读数
 
 `index.cover("A", 100, 113, hold_for=4)` 将一段运行时间分成四段。假定每次读数保持到下一次采样，且最长保持 4 毫秒。
@@ -73,7 +79,44 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 
 ## 接入其他程序
 
-在另一个 MoonBit 工程中使用本地源码，可参考[独立工作区](https://github.com/haqimi666/tickjoin/tree/main/examples/interop)的 `moon.work` 和 `moon.mod`。在调用包的 `moon.pkg` 导入 `"haqimi666/tickjoin"`，然后按[用法](guide.mbt.md)调用。核心库只依赖 MoonBit 标准库。
+核心库只依赖 MoonBit 标准库。使用本地源码时，在 `tickjoin` 旁新建同级目录 `demo`，放入下面四个文件。进入 `demo` 运行 `moon run .`，应输出 `4`，即这条事件与采样之间的时间差。
+
+`demo/moon.work`
+
+```text
+members = [ ".", "../tickjoin" ]
+```
+
+`demo/moon.mod`
+
+```text
+name = "local/demo"
+version = "0.1.0"
+
+import {
+  "haqimi666/tickjoin@0.1.0",
+}
+```
+
+`demo/moon.pkg`
+
+```text
+import {
+  "haqimi666/tickjoin",
+}
+
+pkgtype(kind: "executable")
+```
+
+`demo/main.mbt`
+
+```mbt
+fn main {
+  let data = @tickjoin.Index::new([@tickjoin.tick("A", 100)])
+  let event = @tickjoin.tick("A", 104)
+  println(data.lookup(event).unwrap().distance)
+}
+```
 
 已有 Arrow 文件时，[列式表适配器](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/README.md)可直接给事件表加三列，记录采样行号、时间和时差。跨批次的行号可用于回查原采样表的任意列。[独立对照脚本](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/compare_pandas.py)可用 pandas 和 Python 整数逐行复核。文件编解码使用 [MoonArrow](https://github.com/buildliming/MoonArrow)（MIT），互操作测试使用 [PyArrow](https://arrow.apache.org/docs/python/ipc.html)（Apache-2.0）。
 

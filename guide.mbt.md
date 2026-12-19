@@ -111,3 +111,46 @@ test "intersecting measurement windows" {
 moon bench meter_bench_test.mbt --target wasm-gc --release
 moon bench meter_bench_test.mbt --target js --release
 ```
+
+## 时间限制放宽到多少合适
+
+A 在 100 毫秒有读数，B 在 103 毫秒有读数。事件发生在 A 的 104 毫秒时，允许的最大时差若为 3，A 的那条记录就超时了。下一条记录在 105，回看时不能使用。C 没有读数，放宽上限也没有帮助。
+
+```mbt check
+///|
+test "audit the threshold instead of accepting a future reading" {
+  let samples = [
+    @tickjoin.tick("A", 100),
+    @tickjoin.tick("B", 103),
+    @tickjoin.tick("A", 105),
+    @tickjoin.tick("A", 109),
+  ]
+  let events = [
+    @tickjoin.tick("A", 104),
+    @tickjoin.tick("B", 104),
+    @tickjoin.tick("A", 105),
+    @tickjoin.tick("A", 114),
+    @tickjoin.tick("C", 104),
+  ]
+  let index = @tickjoin.Index::new(samples)
+  let options = @tickjoin.policy(tolerance=3)
+  let why = index.explain(events[0], policy=options)
+  assert_eq(why.after.unwrap().time, 105L)
+  guard why.result is Err(TooFar(candidate)) else {
+    fail("expected an expired sample")
+  }
+  assert_eq((candidate.row, candidate.distance), (0, 4UL))
+  let profile = index.profile(events, policy=options)
+  let counts = profile.counts()
+  assert_eq((counts.earlier, counts.same, counts.later), (1, 1, 0))
+  assert_eq((counts.too_far, counts.unknown_key), (2, 1))
+  assert_eq(profile.min_tolerance(3), Some(4UL))
+  assert_eq(profile.min_tolerance(4), Some(5UL))
+  assert_eq(profile.min_tolerance(5), None)
+  assert_eq(profile.counts(tolerance=5).matched(), 4)
+}
+```
+
+`before` 和 `after` 分别是前一时刻的末行和后一时刻的首行。`same` 给出与事件同刻的首行和末行，两行之间可能夹杂其他键或时间，不代表一段连续行。先确定方向和是否允许同刻，再应用时差上限。如果排除同刻后还有一条更早但超限的采样，回看结果是 `TooFar`。
+
+建立 `GapProfile` 时每条事件查询一次，按候选距离排序并合并等距项。`counts()` 沿用初始限制，传入 `tolerance` 会替换限制。`min_tolerance(n)` 在所有可能上限中查找，达到目标时可能因等距而多匹配几行。目标为 0 时返回 0，无法达到时返回 `None`。修改方向、同刻或等距规则后需要重新建立统计。若有 k 种距离，两种统计查询都只需 O(log(k + 1)) 次比较。

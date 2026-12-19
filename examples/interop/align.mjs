@@ -5,7 +5,7 @@ import { joinIpc } from "./_build/js/release/build/local/tickjoin_arrow/bridge/b
 const usage = [
   "node align.mjs EVENTS.arrow SAMPLES.arrow RESULT.arrow",
   "  [--direction backward|forward|nearest] [--tolerance TICKS]",
-  "  [--strict] [--later]",
+  "  [--strict] [--later] [--status]",
   "Both input files must have key and time columns. RESULT must be new.",
 ].join("\n");
 
@@ -17,6 +17,7 @@ try {
       tolerance: { type: "string" },
       strict: { type: "boolean" },
       later: { type: "boolean" },
+      status: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
@@ -36,6 +37,7 @@ try {
       values.tolerance ?? "",
       !values.strict,
       !!values.later,
+      !!values.status,
     );
     writeFileSync(output, result, { flag: "wx" });
   }

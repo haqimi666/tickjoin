@@ -44,8 +44,19 @@ pub fn Index::lookup(
   policy~ : Policy = policy(),
 ) -> Hit? {
   guard self.groups.get(query.key) is Some(group) else { return None }
-  let (prev, next) = match
-    group.binary_search_by(s => s.time.compare(query.time)) {
+  let position = group.binary_search_by(s => s.time.compare(query.time))
+  pick(group, query.time, position, policy)
+}
+
+///|
+/// Use the same candidate selection for a lookup and its explanation.
+fn pick(
+  group : Array[Stamp],
+  time : Int64,
+  position : Result[Int32, Int32],
+  policy : Policy,
+) -> Hit? {
+  let (prev, next) = match position {
     Ok(i) if policy.allow_exact => (i, i)
     Ok(i) => (i - 1, i + 1)
     Err(i) => (i - 1, i)
@@ -60,7 +71,7 @@ pub fn Index::lookup(
   } else {
     None
   }
-  choose(query.time, past, future, policy)
+  choose(time, past, future, policy)
 }
 
 ///|

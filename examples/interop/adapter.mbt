@@ -13,6 +13,13 @@ fn fields(
   key : String,
   time : String,
 ) -> Fields raise @arrow.ArrowError {
+  let seen : Map[String, Bool] = Map([])
+  for field in schema.fields {
+    if seen.contains(field.name) {
+      raise @arrow.Invalid("duplicate field: " + field.name)
+    }
+    seen[field.name] = true
+  }
   let k = schema.field_index(key)
   let t = schema.field_index(time)
   match schema.fields[k].data_type {
@@ -57,8 +64,25 @@ fn ticks(
 }
 
 ///|
+fn label(
+  event : @tickjoin.Tick,
+  decision : Result[@tickjoin.Hit, @tickjoin.Miss],
+) -> String {
+  match decision {
+    Ok(h) if h.time < event.time => "earlier"
+    Ok(h) if h.time > event.time => "later"
+    Ok(_) => "same"
+    Err(UnknownKey) => "unknown_key"
+    Err(NoCandidate) => "no_candidate"
+    Err(ExactExcluded) => "exact_excluded"
+    Err(TooFar(_)) => "too_far"
+  }
+}
+
+///|
 /// Append nullable source row, source time and exact distance to every
-/// event batch. Row numbers span the entire sample table, not one batch.
+/// event batch. Row numbers span the entire sample table. The optional
+/// tj_status column describes each decision, including missing matches.
 pub fn annotate(
   events : @arrow.Table,
   samples : @arrow.Table,
@@ -67,6 +91,7 @@ pub fn annotate(
   sample_key~ : String = "key",
   sample_time~ : String = "time",
   policy~ : @tickjoin.Policy = @tickjoin.policy(),
+  status~ : Bool = false,
 ) -> @arrow.Table raise @arrow.ArrowError {
   let left = fields(events.schema, event_key, event_time)
   let right = fields(samples.schema, sample_key, sample_time)
@@ -79,13 +104,17 @@ pub fn annotate(
   for field in output {
     if field.name == "tj_row" ||
       field.name == "tj_time" ||
-      field.name == "tj_gap" {
+      field.name == "tj_gap" ||
+      (status && field.name == "tj_status") {
       raise @arrow.Invalid("output field already exists: " + field.name)
     }
   }
   output.push(@arrow.Field::new("tj_row", Int32))
   output.push(@arrow.Field::new("tj_time", right.clock))
   output.push(@arrow.Field::new("tj_gap", UInt64))
+  if status {
+    output.push(@arrow.Field::new("tj_status", Utf8, nullable=false))
+  }
   let schema = @arrow.Schema::new(output, metadata=events.schema.metadata)
   let observations = []
   for i in 0..<samples.num_batches() {
@@ -101,8 +130,18 @@ pub fn annotate(
     let rows = []
     let times = []
     let gaps = []
+    let labels = []
     for event in requests {
-      let hit = index.lookup(event, policy~)
+      let hit = if status {
+        let decision = index.explain(event, policy~).result
+        labels.push(Some(label(event, decision)))
+        match decision {
+          Ok(h) => Some(h)
+          Err(_) => None
+        }
+      } else {
+        index.lookup(event, policy~)
+      }
       rows.push(hit.map(h => h.row))
       times.push(hit.map(h => h.time))
       gaps.push(hit.map(h => h.distance))
@@ -115,6 +154,9 @@ pub fn annotate(
       _ => columns.push(@arrow.Int64s(times))
     }
     columns.push(@arrow.UInt64s(gaps))
+    if status {
+      columns.push(@arrow.Strings(labels))
+    }
     batches.push(@arrow.RecordBatch::new(schema, columns))
     offset += batch.num_rows
   }

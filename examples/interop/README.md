@@ -21,14 +21,24 @@ moon build bridge --target js --release
 node align.mjs --help
 ```
 
-两份文件均需 `key` 和 `time` 列。键为 Utf8 或 LargeUtf8。时间为 Int64，或双方单位和时区标签相同的 Timestamp。使用 Int64 时，自行保证时钟、纪元和单位一致。空键值、空时间、字段名不唯一或事件表已有同名输出列时，命令会报错。无匹配时，事件行照常保留，只把三个新列置空。
+两份文件均需 `key` 和 `time` 列。键为 Utf8 或 LargeUtf8。时间为 Int64，或双方单位和时区标签相同的 Timestamp。使用 Int64 时，自行保证时钟、纪元和单位一致。空字符串是合法键。键或时间为 `null`、任一输入表的顶层字段名不唯一或事件表已有本次要添加的同名列时，命令会报错。无匹配时，事件行照常保留，只把三个新列置空。
 
 ```sh
-node align.mjs events.arrow samples.arrow result.arrow --tolerance 3
+node align.mjs events.arrow samples.arrow result.arrow --tolerance 3 --status
 node align.mjs commands.arrow readings.arrow response.arrow --direction forward --strict
 ```
 
-默认回看，省略 `--tolerance` 表示不限距离，传入时使用无符号十进制整数。`--strict` 排除同刻。最近方向可用 `--direction nearest --later` 把等距选择改为较晚的采样。输出路径必须是新文件。
+默认回看，省略 `--tolerance` 表示不限距离，传入时使用十进制数字 0 至 9，允许前导零，数值最大为 18446744073709551615。`--strict` 排除同刻。最近方向可用 `--direction nearest --later` 把等距选择改为较晚的采样。输出路径必须是新文件。
+
+`--status` 另加一列 `tj_status`。前三类成功匹配，后四类缺测。被拒绝的候选值不会写入那三个可空列。
+
+| 状态 | 原因 |
+| --- | --- |
+| `earlier`、`same`、`later` | 采样分别早于、等于、晚于事件时间 |
+| `unknown_key` | 采样表里没有这个键 |
+| `no_candidate` | 有同键采样，但没有所需方向的候选 |
+| `exact_excluded` | 排除同刻后，指定方向没有剩余候选 |
+| `too_far` | 按方向和同刻规则选出的最近候选超出时差上限 |
 
 使用 [adapter.mbt](adapter.mbt) 的 `annotate` 可以分别指定两张表的键和时间列。这个示例会将文件读入内存，支持的 IPC 类型、编码和大小限制以 MoonArrow 为准。大文件分批在线处理可使用核心库的 `Stream` 接口。
 

@@ -115,3 +115,74 @@ test "empty tables still validate schemas and reserve output names" {
   let short = two_columns(Strings([Some("A")]), Int32s([Some(2)]))
   assert_true((Ok(annotate(data, short)) catch { e => Err(e) }) is Err(_))
 }
+
+///|
+test "status separates unavailable data from rejected candidates" {
+  let events = two_columns(
+    Strings([Some("x"), Some("x"), Some("x"), Some("x"), Some("y")]),
+    Int64s([Some(4), Some(5), Some(6), Some(9), Some(5)]),
+  )
+  let data = two_columns(Strings([Some("x")]), Int64s([Some(5)]))
+  let strict = @tickjoin.policy(allow_exact=false, tolerance=1)
+  let out = annotate(events, data, policy=strict, status=true).get_batch(0)
+  guard out.columns[2] is Int32s(ids) else { fail("row type") }
+  assert_eq(ids, [None, None, Some(0), None, None])
+  guard out.columns[5] is Strings(labels) else { fail("status type") }
+  assert_eq(labels, [
+    Some("no_candidate"),
+    Some("exact_excluded"),
+    Some("earlier"),
+    Some("too_far"),
+    Some("unknown_key"),
+  ])
+  let nearest = annotate(
+    events,
+    data,
+    policy=@tickjoin.policy(direction=Nearest),
+    status=true,
+  ).get_batch(0)
+  guard nearest.columns[5] is Strings(labels) else { fail("status type") }
+  assert_eq(labels, [
+    Some("later"),
+    Some("same"),
+    Some("earlier"),
+    Some("earlier"),
+    Some("unknown_key"),
+  ])
+  let with_label = events
+    .get_batch(0)
+    .insert_column(
+      2,
+      @arrow.Field::new("tj_status", Utf8),
+      Strings(Array::make(5, None)),
+    )
+  let labeled = @arrow.Table::new(with_label.schema, [with_label])
+  assert_eq(annotate(labeled, data).num_rows(), 5)
+  assert_true(
+    (Ok(annotate(labeled, data, status=true)) catch { e => Err(e) }) is Err(_),
+  )
+}
+
+///|
+test "reject ambiguous payload names on either input, keep empty string keys" {
+  let data = two_columns(Strings([Some("")]), Int64s([Some(1)]))
+  let schema = @arrow.Schema::new([
+    @arrow.Field::new("key", Utf8),
+    @arrow.Field::new("time", Int64),
+    @arrow.Field::new("a", Int64),
+    @arrow.Field::new("a", Int64),
+  ])
+  let duplicate = @arrow.Table::new(schema, [])
+  assert_true(
+    (Ok(annotate(data, duplicate)) catch { e => Err(e) })
+    is Err(@arrow.Invalid("duplicate field: a")),
+  )
+  assert_true(
+    (Ok(annotate(duplicate, data)) catch { e => Err(e) })
+    is Err(@arrow.Invalid("duplicate field: a")),
+  )
+  guard annotate(data, data).get_batch(0).columns[2] is Int32s(ids) else {
+    fail("row type")
+  }
+  assert_eq(ids, [Some(0)])
+}
