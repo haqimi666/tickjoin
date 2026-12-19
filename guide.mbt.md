@@ -54,3 +54,20 @@ test "interleaved keys, equal distances" {
   assert_eq(rows.map(x => x.map(h => h.row)), [Some(1), Some(2)])
 }
 ```
+
+## 对一段时间求平均
+
+同一时刻的最后一次记录若标为无效，它所在的整段时间算缺测。此时 `cover` 表示有记录的时长，`integrate` 表示有有效数值的时长。下例里 4 至 7 的无效记录把两个有效区间隔开，0 是有效的读数。
+
+```mbt check
+///|
+test "zero readings count and unavailable readings make gaps" {
+  let samples = [1L, 4L, 7L].map(t => @tickjoin.tick("pump", t))
+  let values = [Some(2L), None, Some(0L)]
+  let plan = @tickjoin.Index::new(samples).cover("pump", 2, 9).unwrap()
+  assert_eq(plan.covered, 7UL)
+  let result = plan.integrate(i => values[i])
+  assert_eq((result.covered, result.missing), (4UL, 3UL))
+  assert_eq(result.mean(), Some(1.0))
+}
+```

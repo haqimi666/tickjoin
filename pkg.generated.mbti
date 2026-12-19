@@ -2,6 +2,7 @@
 package "haqimi666/tickjoin"
 
 import {
+  "moonbitlang/core/bigint",
   "moonbitlang/core/debug",
 }
 
@@ -17,6 +18,14 @@ pub fn tick(String, Int64) -> Tick
 // Errors
 
 // Types and methods
+pub struct Coverage {
+  covered : UInt64
+  missing : UInt64
+  // private fields
+}
+pub fn Coverage::integrate(Self, (Int32) -> Int64?) -> Integral
+pub fn Coverage::segments(Self) -> Array[Segment]
+
 #derive(Eq, @debug.Debug)
 pub(all) enum Direction {
   Backward
@@ -34,6 +43,7 @@ pub struct Hit {
 pub struct Index {
   // private fields
 }
+pub fn Index::cover(Self, String, Int64, Int64, hold_for? : UInt64) -> Result[Coverage, InvalidInterval]
 pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
 pub fn Index::new(Array[Tick]) -> Self
 
@@ -41,6 +51,20 @@ pub fn Index::new(Array[Tick]) -> Self
 pub(all) enum Input {
   Events
   Samples
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Integral {
+  weighted_sum : @bigint.BigInt
+  covered : UInt64
+  missing : UInt64
+}
+pub fn Integral::mean(Self) -> Double?
+
+#derive(Eq, @debug.Debug)
+pub struct InvalidInterval {
+  start : Int64
+  stop : Int64
 }
 
 #derive(Eq, @debug.Debug)
@@ -57,6 +81,13 @@ pub struct Policy {
   tolerance : UInt64?
   allow_exact : Bool
   tie : Tie
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Segment {
+  start : Int64
+  stop : Int64
+  sample : Hit?
 }
 
 #derive(Eq, @debug.Debug)

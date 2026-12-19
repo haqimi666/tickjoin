@@ -8,7 +8,7 @@ fn main {
     @tickjoin.tick("A", 105),
     @tickjoin.tick("A", 109),
   ]
-  let watts = [80, 210, 60, 86, 70]
+  let watts = [80L, 210L, 60L, 86L, 70L]
   let tasks = [
     @tickjoin.tick("A", 104),
     @tickjoin.tick("A", 105),
@@ -29,5 +29,19 @@ fn main {
         )
       None => println("\{source} -> no reading within 4 ms")
     }
+  }
+  let plan = @tickjoin.Index::new(samples)
+    .cover("A", 100, 113, hold_for=4)
+    .unwrap()
+  for part in plan.segments() {
+    if part.sample is None {
+      println("A gap [\{part.start}, \{part.stop}) ms")
+    }
+  }
+  let power = plan.integrate(row => Some(watts[row]))
+  if power.mean() is Some(mean) {
+    println(
+      "A [100, 113) ms -> \{power.weighted_sum} W*ms over \{power.covered} ms, mean \{mean} W",
+    )
   }
 }

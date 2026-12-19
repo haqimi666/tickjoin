@@ -1,4 +1,8 @@
 import {
+  "moonbitlang/core/bigint",
+}
+
+import {
   "moonbitlang/core/bench",
   "moonbitlang/core/debug",
   "moonbitlang/core/int64",
