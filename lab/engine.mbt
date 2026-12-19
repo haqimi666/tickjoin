@@ -253,15 +253,49 @@ priv struct Problem {
 }
 
 ///|
+/// The parser has checked the syntax. Count the decimal places that an
+/// exponent must shift to make an integer. 1.2300 needs +2, 1200 allows -2.
+fn whole_row(raw : String) -> Bool {
+  let end = raw.find_by(c => c == 'e' || c == 'E').unwrap_or(raw.length())
+  let mantissa = raw[:end].trim_start(chars="-")
+  let (units, decimals) = mantissa.split_once(".").unwrap_or((mantissa, ""))
+  let places = decimals.trim_end(chars="0").length()
+  let significant = units.trim_end(chars="0").length()
+  if significant == 0 && places == 0 {
+    return true
+  }
+  let power = if end == raw.length() {
+    0
+  } else {
+    let exp = raw[end + 1:].trim_start(chars="+")
+    @string.parse_int(exp, radix=10) catch {
+      _ => return false
+    }
+  }
+  let minimum = if places > 0 { places } else { significant - units.length() }
+  power >= minimum
+}
+
+///|
 /// Run the same public operations used by command-line consumers.
 #export_name("analyze")
 pub fn evaluate(input : String) -> String {
   let request : Request = try {
-    let parsed = @json.parse(input, reject_duplicate_keys=true)
+    let parsed = @json.parse(
+      input,
+      reject_duplicate_keys=true,
+      preserve_number_repr=true,
+    )
     // Replaying an export uses the original input, never a cached decision.
     let model = match parsed {
       { "input": source, "result": _, .. } => source
       _ => parsed
+    }
+    guard model is { "selected": Number(_, repr=Some(raw)), .. } &&
+      whole_row(raw) else {
+      return @json.to_json(Problem::{
+        error: "selected 应为事件原始行号，从 0 开始。",
+      }).stringify()
     }
     @json.from_json(model)
   } catch {

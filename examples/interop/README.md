@@ -64,6 +64,8 @@ print(samples["phase"].take(joined["tj_row"]).to_pylist())  # ['warm', None]
 
 [align_tables](projected.py) 接受两个 `pyarrow.Table`。输入可来自 `pa.Table.from_pandas` 或 `pa.ipc.open_file(...).read_all()`。保留事件表原列、顺序和表结构元数据，`tj_row` 仍按采样表原顺序编号。字符串字典键仅在传递时解码，其他类型的键不会被转成字符串。时间类型和匹配策略沿用文件命令。可选参数为 `direction="backward"`、`tolerance=None`（整数或不限）、`strict=False`、`later=False`、`status=False`。
 
+如果记录用浮点数的位模式保存标记，请用 `align_tables`。它直接保留原事件表的列缓冲区。用 PyArrow 将结果写回 IPC 文件时，`Float32` 和 `Float64` 的标记位也能原样保留。文件命令会先把整表解码再写入，转换可能让信号 NaN 变为静默 NaN。用 Node.js 24.23.0 实测，`Float32` 的 `0x7f800005` 变成了 `0x7fc00005`。
+
 调用时会在临时目录写入两张只含键和时间的表，启动本机 Node.js 运行 MoonBit，并读回带有匹配列的表。两列本身仍需符合 MoonArrow 的类型和规模限制。函数作用于内存中的表，原文件的压缩格式、批次或文件尾属性不在它的处理范围内。
 
 ## 用另一种实现写入和复读

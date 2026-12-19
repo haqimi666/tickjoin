@@ -52,6 +52,38 @@ for (const input of [example, valve, long, crowded, { ...example, samples: [] }]
   const legacy = JSON.stringify({ input, result: { matched: -1 } }, null, 2);
   assert.deepEqual(readRecords(legacy, analyze), actual);
 }
+// A JSON number can round to an in-range integer while parsing. Use the
+// source token for the index, including when replaying an exported session.
+const withRow = (token) => JSON.stringify(example).replace('"selected":0', '"selected":' + token);
+for (const token of [
+  "1e-999",
+  "-1e-999",
+  "1.000000000000000000001",
+  "0.99999999999999999999",
+  "10000000000000000001e-19",
+  "1.10e-1",
+  "0.10e-99999999999999999999",
+]) {
+  for (const raw of [withRow(token), '{"input":' + withRow(token) + ',"result":{}}']) {
+    assert.match(JSON.parse(analyze(raw)).error, /selected/);
+    assert.throws(() => readRecords(raw, analyze), /selected/);
+  }
+}
+for (const [token, row] of [
+  ["-0.0e-999", 0],
+  ["0e-99999999999999999999", 0],
+  ["1.00", 1],
+  ["20.0e-1", 2],
+  ["0.003E+3", 3],
+  ["400e-2", 4],
+  ["5.0000000000000000000", 5],
+]) {
+  const raw = '{"input":' + withRow(token) + ',"result":{"selected":1e-999}}';
+  const read = readRecords(raw, analyze);
+  assert.ok(read.input.selected === row);
+  assert.deepEqual(read.result, run({ selected: row }));
+}
+
 const extras = { ...example, other: "not a workbench field" };
 assert.deepEqual(readRecords(JSON.stringify(extras), analyze).input, example);
 const duplicate = JSON.stringify({ input: example, result: {} }).replace(

@@ -56,6 +56,24 @@ def check_projected(folder):
         assert result["tj_row"].to_pylist() == [0, 1, 2]
         assert result.select(source.column_names).equals(source, check_metadata=True)
 
+    # Some tools use the bits of a NaN as a tag. Keep those bytes out of
+    # numeric conversion and verify that the result still owns the same buffer.
+    for unsigned, floating, words in [
+        (pa.uint32(), pa.float32(), [0x7F800005, 0xFFC12345, 1 << 31]),
+        (pa.uint64(), pa.float64(), [0x7FF0000000000005, 0xFFF8000000001234, 1 << 63]),
+    ]:
+        tags = pa.array(words, type=unsigned).view(floating)
+        labeled = plain.append_column("tag", tags)
+        annotated = align_tables(labeled, plain)
+        saved = annotated["tag"].chunk(0)
+        assert saved.buffers()[1].address == tags.buffers()[1].address
+        assert saved.view(unsigned).to_pylist() == words
+        path = folder / f"projected-{floating.bit_width}.arrow"
+        write(path, annotated, 2)
+        with ipc.open_file(path) as reader:
+            column = reader.read_all()["tag"].combine_chunks()
+            assert column.view(unsigned).to_pylist() == words
+
     series = pa.table({
         "key": category(["A", "B", "A", "A"], pa.large_string()),
         "time": [10, 1, 14, 10],
@@ -89,7 +107,7 @@ def check_projected(folder):
     rejected(events, "unsigned", tolerance=2**64)
     rejected(events, "nearest", later=True)
     rejected(events.set_column(1, "time", pa.array([1, None, 2])), "null time")
-    print("Projected dictionary and decimal payloads, checked both input diagnostics.")
+    print("Checked projected dictionaries, decimals, floating-point bits and both input diagnostics.")
 
 
 def check(folder):
