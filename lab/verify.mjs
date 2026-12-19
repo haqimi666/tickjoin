@@ -7,7 +7,17 @@ assert(!/<(?:link|script|img)\s[^>]*\b(?:src|href)\s*=/i.test(html));
 const imports = [...html.matchAll(/from "(data:text\/javascript;base64,[^"]+)"/g)];
 assert.equal(imports.length, 3);
 const modules = Object.assign({}, ...(await Promise.all(imports.map((m) => import(m[1])))));
-const { analyze, chart, formatMean, example, collectFrames, readRecords, writeRecords } = modules;
+const {
+  analyze,
+  chart,
+  formatMean,
+  example,
+  collectFrames,
+  readRecords,
+  writeRecords,
+  keyName,
+  sampleRows,
+} = modules;
 const run = (data) => JSON.parse(analyze(JSON.stringify({ ...example, ...data })));
 const guide = readFileSync(new URL("README.md", import.meta.url), "utf8");
 const valve = JSON.parse(guide.match(/```json\s+([\s\S]+?)\s+```/)[1]);
@@ -59,6 +69,57 @@ for (const bad of [
 ]) {
   assert.throws(() => readRecords(JSON.stringify({ ...example, ...bad }), analyze));
 }
+// Empty and literal keys can share a timestamp and still select different rows.
+const names = [
+  "",
+  "空字符串",
+  " ",
+  "  ",
+  "\u0000",
+  "\n",
+  "\\n",
+  "\u200b",
+  "\\u200b",
+  "é",
+  "e\u0301",
+  'A"<&',
+  "📡",
+  "\u{E0001}",
+];
+const labels = names.map(keyName);
+assert.equal(new Set(labels).size, names.length);
+assert.equal(labels[0], '""');
+assert.equal(labels[1], '"空字符串"');
+assert.deepEqual(
+  labels.map((v) => JSON.parse(v)),
+  names,
+);
+assert.ok(labels.every((v) => !/[\s\p{Cf}]/u.test(v)));
+const distinct = {
+  ...example,
+  events: names.map((key) => ({ key, time: "100" })),
+  samples: names.map((key, i) => ({ key, time: "100", value: i === 1 ? "48" : String(i + 12) })),
+};
+for (let i = 0; i < names.length; i++) {
+  const model = { ...distinct, selected: i };
+  const report = run(model);
+  assert.equal(report.decisions[i].hit.row, i);
+  assert.equal(report.window.mean, model.samples[i].value);
+  assert.deepEqual(sampleRows(model, report), [
+    { row: i, time: "100", value: model.samples[i].value, status: "selected" },
+  ]);
+}
+const traceRows = (selected) =>
+  sampleRows({ ...example, selected }, run({ selected })).map((s) => [s.row, s.status]);
+assert.deepEqual(traceRows(1), [
+  [0, "other"],
+  [2, "other"],
+  [3, "selected"],
+  [4, "other"],
+]);
+assert.deepEqual(traceRows(4).at(-1), [4, "rejected"]);
+assert.deepEqual(traceRows(5), []);
+assert.equal(sampleRows(crowded, run(crowded)).at(-1).status, "selected");
 const base = run({});
 assert.deepEqual([base.matched, base.future, base.reachable, base.threshold], [4, 0, 5, "5"]);
 assert.deepEqual(

@@ -72,6 +72,7 @@
       <div class="hero"><strong id="value"></strong><span id="relation"></span></div>
       <p id="why"></p>
       <dl id="neighbors"></dl>
+      <button id="inspect" class="link" aria-haspopup="dialog">查看同键采样</button>
     </section>
     <section class="card rows">
       <div class="card-head"><h2>事件明细 <span id="n-events"></span></h2><span id="counts"></span></div>
@@ -95,6 +96,15 @@
   </div>
   <footer>TickJoin · MoonBit <span>所有计算在当前页面完成</span></footer>
 </main>
+<dialog id="sources" aria-labelledby="source-title">
+  <div class="card-head"><h2 id="source-title">同键采样</h2><button class="link" id="dismiss">关闭</button></div>
+  <p>事件 <span id="source-event"></span> 的键为 <code id="source-key"></code></p>
+  <div class="scroller" id="source-table"><table>
+    <thead><tr><th>采样行</th><th id="time-col">时间</th><th id="value-col">读数</th><th>匹配结果</th></tr></thead>
+    <tbody id="observations"></tbody>
+  </table></div>
+  <p id="no-samples" hidden>没有相同键的采样。</p>
+</dialog>
 <dialog id="editor" aria-labelledby="editor-title">
   <div class="card-head"><h2 id="editor-title">编辑两组记录</h2><button class="link" id="close">关闭</button></div>
   <p>可粘贴输入或整份导出文件。时间和读数用带引号的十进制整数，未知读数填 null。时间使用同一时钟和单位，行号从 0 开始。</p>

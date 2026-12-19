@@ -1,5 +1,5 @@
 import { analyze } from "./_build/js/release/build/local/tickjoin_lab/tickjoin_lab.js";
-import { chart, formatMean, escapeText as esc } from "./chart.mjs";
+import { chart, formatMean, keyName, sampleRows, escapeText as esc } from "./chart.mjs";
 import { example, collectFrames, readRecords, writeRecords } from "./records.mjs";
 
 const el = (id) => document.getElementById(id);
@@ -70,7 +70,6 @@ function refresh(change) {
   }
 }
 
-const keyName = (key) => (key === "" ? "空字符串" : key);
 const eventName = (e, i) => e.name || "事件 " + i;
 const when = (t) => t + " " + data.unit;
 const value = (v, unit) => (v == null ? "无读数" : esc(v) + "<small>" + esc(unit) + "</small>");
@@ -144,6 +143,7 @@ function render() {
   text("total", report.matched + " / " + data.events.length);
   text("future", report.future);
   text("key", keyName(row.key));
+  el("key").title = keyName(row.key);
   text("selected-id", "#" + data.selected);
   text("selected", eventName(row, data.selected) + " · " + when(row.time));
   el("value").innerHTML = h ? value(data.samples[h.row].value, data.measure) : "未匹配";
@@ -178,7 +178,7 @@ function render() {
       const d = report.decisions[i];
       return `<tr data-row="${i}" class="${i === data.selected ? "current" : ""}">
       <td><button class="pick" aria-pressed="${i === data.selected}"><span>#${i}</span>${esc(eventName(e, i))}</button></td>
-      <td>${esc(keyName(e.key))}</td><td>${esc(e.time)}</td>
+      <td title="${esc(keyName(e.key))}">${esc(keyName(e.key))}</td><td>${esc(e.time)}</td>
       <td>${d.hit ? "#" + d.hit.row : "—"}</td><td>${d.hit ? esc(d.hit.distance) : "—"}</td>
       <td><span class="badge ${tone(d.status)}">${relation[d.status]}</span></td></tr>`;
     })
@@ -245,6 +245,35 @@ for (const id of ["limit", "hold"]) el(id).oninput = () => refresh({});
 for (const id of ["tie", "allow"]) el(id).onchange = () => refresh({});
 el("apply").onclick = () => refresh({ tolerance: report.threshold });
 el("reset").onclick = () => setModel({ ...example });
+el("inspect").onclick = () => {
+  const rows = sampleRows(data, report);
+  text("source-title", "同键采样 · " + rows.length + " 条");
+  text("source-event", "#" + data.selected);
+  text("source-key", keyName(data.events[data.selected].key));
+  text("time-col", "时间（" + data.unit + "）");
+  text("value-col", "读数（" + data.measure + "）");
+  el("source-table").hidden = !rows.length;
+  el("no-samples").hidden = rows.length > 0;
+  el("observations").innerHTML = rows
+    .map((s) => {
+      const label =
+        s.status === "selected"
+          ? '<span class="badge good">选中</span>'
+          : s.status === "rejected"
+            ? '<span class="badge warn">超出时差</span>'
+            : "—";
+      return `<tr class="${s.status === "other" ? "" : "target"}">
+      <td>#${s.row}</td><td>${esc(s.time)}</td>
+      <td>${esc(s.value ?? "无读数")}</td><td>${label}</td></tr>`;
+    })
+    .join("");
+  el("sources").showModal();
+  const box = el("source-table");
+  const target = box.querySelector(".target");
+  box.scrollTop = target ? target.offsetTop - box.clientHeight / 2 : 0;
+  box.scrollLeft = 0;
+};
+el("dismiss").onclick = () => el("sources").close();
 el("edit").onclick = () => {
   el("raw").value = writeRecords(data);
   el("error").hidden = true;
@@ -277,14 +306,14 @@ el("capture").onclick = async () => {
   collecting = true;
   const button = el("capture");
   button.querySelector("span").textContent = "正在采集…";
-  for (const id of ["edit", "capture", "reset"]) el(id).disabled = true;
+  for (const id of ["edit", "inspect", "capture", "reset"]) el(id).disabled = true;
   try {
     setModel(await collectFrames());
   } catch (e) {
     message(e.message);
   } finally {
     collecting = false;
-    for (const id of ["edit", "capture", "reset"]) el(id).disabled = false;
+    for (const id of ["edit", "inspect", "capture", "reset"]) el(id).disabled = false;
     button.querySelector("span").textContent = "采集帧回调";
   }
 };

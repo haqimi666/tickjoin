@@ -558,7 +558,7 @@ td:last-child,
 th:last-child {
   padding-right: 22px;
 }
-tbody tr {
+.rows tbody tr {
   cursor: pointer;
 }
 tbody tr:hover {
@@ -569,6 +569,32 @@ tbody tr.current {
 }
 tr.current td:first-child {
   box-shadow: inset 3px 0 #088575;
+}
+#inspect {
+  margin: 8px 0 0;
+  padding-inline: 0;
+  justify-self: start;
+  grid-column: 1;
+}
+#source-key {
+  color: var(--ink);
+  font: 13px/1.7 var(--mono);
+  user-select: all;
+  unicode-bidi: isolate;
+}
+#source-table {
+  position: relative;
+  max-height: min(50vh, 400px);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+#source-table .target {
+  background: #f0f7f6;
+}
+#source-table td,
+#source-table th {
+  padding: 9px 12px;
+  max-width: none;
 }
 .pick {
   max-width: 215px;

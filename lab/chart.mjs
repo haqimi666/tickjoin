@@ -13,6 +13,33 @@ export const escapeText = (value) =>
       })[c],
   );
 
+// Quote keys and escape whitespace, invisible characters and combining
+// marks. The label is itself a JSON string that decodes to the exact key.
+export function keyName(key) {
+  return JSON.stringify(key).replace(
+    /[\p{White_Space}\p{Default_Ignorable_Code_Point}\p{Cc}\p{Cf}\p{M}]/gu,
+    (c) =>
+      c
+        .split("")
+        .map((unit) => "\\u" + unit.charCodeAt(0).toString(16).padStart(4, "0"))
+        .join(""),
+  );
+}
+
+// Keep source order and row numbers, including superseded observations.
+export function sampleRows(data, report) {
+  const key = data.events[data.selected].key;
+  const decision = report.decisions[data.selected];
+  const rows = [];
+  data.samples.forEach((s, i) => {
+    if (s.key !== key) return;
+    const status =
+      decision.hit?.row === i ? "selected" : decision.rejected?.row === i ? "rejected" : "other";
+    rows.push({ row: i, time: s.time, value: s.value, status });
+  });
+  return rows;
+}
+
 // Render at most six significant fractional digits. Trailing dots mark
 // omitted digits, even if the binary64 mean rounds to an integer.
 export function formatMean({ sum, known }) {
