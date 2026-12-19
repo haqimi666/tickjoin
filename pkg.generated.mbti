@@ -1,0 +1,60 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "haqimi666/tickjoin"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn asof(Array[Tick], Array[Tick], policy? : Policy) -> Array[Hit?]
+
+pub fn policy(direction? : Direction, tolerance? : UInt64, allow_exact? : Bool, tie? : Tie) -> Policy
+
+pub fn tick(String, Int64) -> Tick
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Direction {
+  Backward
+  Forward
+  Nearest
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Hit {
+  row : Int32
+  time : Int64
+  distance : UInt64
+}
+
+pub struct Index {
+  // private fields
+}
+pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
+pub fn Index::new(Array[Tick]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct Policy {
+  direction : Direction
+  tolerance : UInt64?
+  allow_exact : Bool
+  tie : Tie
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Tick {
+  key : String
+  time : Int64
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Tie {
+  Earlier
+  Later
+}
+
+// Type aliases
+
+// Traits

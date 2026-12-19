@@ -1,0 +1,28 @@
+name: Check TickJoin
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [wasm-gc, js]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+      - run: moon version --all
+      - run: moon fmt --check
+      - run: moon check --deny-warn --target ${{ matrix.target }}
+      - run: moon build --target ${{ matrix.target }}
+      - run: moon test --target ${{ matrix.target }}
+      - run: moon test --release --target ${{ matrix.target }}
+      - run: moon run examples/power --target ${{ matrix.target }}
+      - run: moon info && git diff --exit-code
