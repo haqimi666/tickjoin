@@ -35,3 +35,22 @@ test "look up an active configuration" {
   assert_eq(rows.map(r => r.map(x => versions[x.row])), [Some("r2"), None])
 }
 ```
+
+## 在同一份有序日志中处理多个设备
+
+输入表分别按时间排序。查询在两次采样正中间时，最近模式可以选择较晚的读数。
+
+```mbt check
+///|
+test "interleaved keys, equal distances" {
+  let events = [@tickjoin.tick("B", 4), @tickjoin.tick("A", 5)]
+  let samples = [
+    @tickjoin.tick("A", 3),
+    @tickjoin.tick("B", 4),
+    @tickjoin.tick("A", 7),
+  ]
+  let options = @tickjoin.policy(direction=Nearest, tie=Later)
+  let rows = @tickjoin.merge_sorted(events, samples, policy=options).unwrap()
+  assert_eq(rows.map(x => x.map(h => h.row)), [Some(1), Some(2)])
+}
+```

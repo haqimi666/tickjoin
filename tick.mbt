@@ -88,22 +88,36 @@ fn choose(
   future : Stamp?,
   options : Policy,
 ) -> Hit? {
-  let selected : Hit = match (past, future) {
+  let left = past.map(p => Hit::{
+    row: p.last,
+    time: p.time,
+    distance: span(p.time, query),
+  })
+  let right = future.map(f => Hit::{
+    row: f.first,
+    time: f.time,
+    distance: span(query, f.time),
+  })
+  select_hit(left, right, options)
+}
+
+///|
+/// A tie at distance zero is the same timestamp. Keep its last arrival.
+fn select_hit(past : Hit?, future : Hit?, options : Policy) -> Hit? {
+  let selected = match (past, future) {
     (None, None) => return None
-    (Some(p), None) =>
-      { row: p.last, time: p.time, distance: span(p.time, query), }
-    (None, Some(f)) =>
-      { row: f.first, time: f.time, distance: span(query, f.time), }
-    (Some(p), Some(f)) => {
-      let left = span(p.time, query)
-      let right = span(query, f.time)
-      if left < right ||
-        (left == right && (left == 0UL || options.tie == Earlier)) {
-        { row: p.last, time: p.time, distance: left, }
+    (Some(p), None) => p
+    (None, Some(f)) => f
+    (Some(p), Some(f)) =>
+      if p.distance < f.distance ||
+        (
+          p.distance == f.distance &&
+          (p.distance == 0UL || options.tie == Earlier)
+        ) {
+        p
       } else {
-        { row: f.first, time: f.time, distance: right, }
+        f
       }
-    }
   }
   if options.tolerance is Some(limit) && selected.distance > limit {
     None

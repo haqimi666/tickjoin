@@ -8,6 +8,8 @@ import {
 // Values
 pub fn asof(Array[Tick], Array[Tick], policy? : Policy) -> Array[Hit?]
 
+pub fn merge_sorted(Array[Tick], Array[Tick], policy? : Policy) -> Result[Array[Hit?], OrderError]
+
 pub fn policy(direction? : Direction, tolerance? : UInt64, allow_exact? : Bool, tie? : Tie) -> Policy
 
 pub fn tick(String, Int64) -> Tick
@@ -34,6 +36,20 @@ pub struct Index {
 }
 pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
 pub fn Index::new(Array[Tick]) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Input {
+  Events
+  Samples
+}
+
+#derive(Eq, @debug.Debug)
+pub struct OrderError {
+  input : Input
+  row : Int32
+  previous : Int64
+  time : Int64
+}
 
 #derive(Eq, @debug.Debug)
 pub struct Policy {
