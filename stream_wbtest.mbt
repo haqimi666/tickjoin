@@ -35,3 +35,39 @@ test "eviction clears both indexes including keys with no remaining stamps" {
   assert_eq(s.by_time.length(), 0)
   assert_eq(s.groups.length(), 0)
 }
+
+///|
+test "range pruning agrees with testing every permitted event time" {
+  let mut count = 0
+  for direction in [Backward, Forward, Nearest] {
+    for allow_exact in [true, false] {
+      for tolerance in [0UL, 1UL, 2UL, 7UL] {
+        let opts = policy(direction~, allow_exact~, tolerance~)
+        for first in -3..<4 {
+          for last in first..<4 {
+            let bounds = Some((first.to_int64(), last.to_int64()))
+            for sample in -5..<6 {
+              let mut possible = false
+              for t in first..<(last + 1) {
+                if !allow_exact && sample == t {
+                  continue
+                }
+                if (direction == Forward && sample < t) ||
+                  (direction == Backward && sample > t) {
+                  continue
+                }
+                if (sample - t).abs().to_int64().reinterpret_as_uint64() <=
+                  tolerance {
+                  possible = true
+                }
+              }
+              assert_eq(obsolete(sample.to_int64(), bounds, opts), !possible)
+              count += 1
+            }
+          }
+        }
+      }
+    }
+  }
+  assert_eq(count, 7392)
+}

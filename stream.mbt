@@ -103,27 +103,47 @@ fn Stream::watermark(self : Stream, input : Input) -> Int64? {
 }
 
 ///|
-/// The next event could be queued already, or arrive just beyond the
-/// event watermark. Never use the watermark alone for reclamation.
-fn Stream::earliest(self : Stream) -> Int64? {
-  guard self.events_through is Some(t) else { return Some(@int64.MIN_VALUE) }
-  if self.pending.first() is Some((first, _)) && first <= t {
-    Some(first)
-  } else if t == @int64.MAX_VALUE {
-    None
-  } else {
-    Some(t + 1)
+/// Bound both queued and still admissible events. When the event input
+/// ends, only the pending queue can consume observations.
+fn Stream::event_range(self : Stream) -> (Int64, Int64)? {
+  guard self.events_through is Some(t) else {
+    return Some((@int64.MIN_VALUE, @int64.MAX_VALUE))
   }
+  if t == @int64.MAX_VALUE {
+    guard self.pending.first() is Some((first, _)) else { return None }
+    return Some((first, self.pending.last().unwrap().0))
+  }
+  let first = match self.pending.first() {
+    Some((time, _)) if time <= t => time
+    _ => t + 1
+  }
+  Some((first, @int64.MAX_VALUE))
 }
 
 ///|
-fn obsolete(time : Int64, earliest : Int64?, options : Policy) -> Bool {
-  guard earliest is Some(first) else { return true }
+/// Can a sample serve any instant in this inclusive event range? Inside
+/// the range a strict match needs a valid adjacent tick on the right side
+/// for Backward, or on the left side for Forward.
+fn obsolete(time : Int64, bounds : (Int64, Int64)?, options : Policy) -> Bool {
+  guard bounds is Some((first, last)) else { return true }
   let limit = options.tolerance.unwrap()
-  if !options.allow_exact && limit == 0UL {
+  if time < first {
+    return options.direction == Forward || span(time, first) > limit
+  }
+  if time > last {
+    return options.direction == Backward || span(last, time) > limit
+  }
+  if options.allow_exact {
+    return false
+  }
+  if limit == 0UL {
     return true
   }
-  time < first && (options.direction == Forward || span(time, first) > limit)
+  match options.direction {
+    Forward => time == first
+    Backward => time == last
+    Nearest => first == last
+  }
 }
 
 ///|
@@ -161,7 +181,7 @@ pub fn Stream::push(
       if row == @int.MAX_VALUE {
         return Err(RowLimit(Samples))
       }
-      if !obsolete(time, self.earliest(), self.policy) {
+      if !obsolete(time, self.event_range(), self.policy) {
         let key = item.key
         if self.groups.get(key) is Some(group) && group.get(time) is Some(old) {
           group[time] = { ..old, last: row, }
@@ -206,19 +226,40 @@ fn Stream::match_event(self : Stream, event : Tick) -> Hit? {
 }
 
 ///|
-fn Stream::reclaim(self : Stream) -> Unit {
-  let first = self.earliest()
-  while self.by_time.first() is Some((time, keys)) &&
-        obsolete(time, first, self.policy) {
-    ignore(self.by_time.pop_first())
-    for key in keys {
-      let group = self.groups[key]
-      group.remove(time)
-      if group.is_empty() {
-        self.groups.remove(key)
-      }
-      self.retained -= 1
+fn Stream::discard_time(
+  self : Stream,
+  time : Int64,
+  keys : Array[String],
+) -> Unit {
+  self.by_time.remove(time)
+  for key in keys {
+    let group = self.groups[key]
+    group.remove(time)
+    if group.is_empty() {
+      self.groups.remove(key)
     }
+    self.retained -= 1
+  }
+}
+
+///|
+fn Stream::reclaim(self : Stream) -> Unit {
+  let bounds = self.event_range()
+  while self.by_time.first() is Some((time, keys)) &&
+        obsolete(time, bounds, self.policy) {
+    self.discard_time(time, keys)
+  }
+  while self.by_time.last() is Some((time, keys)) &&
+        obsolete(time, bounds, self.policy) {
+    self.discard_time(time, keys)
+  }
+  // With one possible event time, strict nearest can leave an interior
+  // hole surrounded by two useful samples.
+  if bounds is Some((first, last)) &&
+    first == last &&
+    !self.policy.allow_exact &&
+    self.by_time.get(first) is Some(keys) {
+    self.discard_time(first, keys)
   }
 }
 

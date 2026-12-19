@@ -124,3 +124,67 @@ test "recurring progress bounds retained state on long streams" {
   assert_eq(emitted + s.finish().length(), 10000)
   assert_eq(s.progress().retained_stamps, 0)
 }
+
+///|
+test "strict forward at capacity keeps a slot for the first usable sample" {
+  for before in [true, false] {
+    let s = @tickjoin.Stream::new(
+      direction=Forward,
+      allow_exact=false,
+      tolerance=1,
+      max_stamps=1,
+    )
+    let at = @tickjoin.tick("k", 10)
+    assert_eq(s.push(Events, at), Ok(0))
+    if before {
+      assert_eq(s.push(Samples, at), Ok(0))
+    }
+    assert_eq(s.advance(Events, 10), Ok([]))
+    if !before {
+      assert_eq(s.push(Samples, at), Ok(0))
+    }
+    assert_eq(s.advance(Samples, 10), Ok([]))
+    assert_eq(s.progress().retained_stamps, 0)
+    assert_eq(s.push(Samples, @tickjoin.tick("k", 11)), Ok(1))
+    let out = s.advance(Samples, 11).unwrap()
+    assert_eq(out[0].hit.unwrap().row, 1)
+  }
+}
+
+///|
+test "a closed event input narrows the sample range on both sides" {
+  let s = @tickjoin.Stream::new(
+    direction=Nearest,
+    allow_exact=false,
+    tolerance=2,
+    max_stamps=5,
+  )
+  for t in [7L, 8L, 10L, 12L, 13L] {
+    ignore(s.push(Samples, @tickjoin.tick("k", t)).unwrap())
+  }
+  assert_eq(s.push(Events, @tickjoin.tick("k", 10)), Ok(0))
+  assert_eq(s.advance(Events, @int64.MAX_VALUE), Ok([]))
+  // 7 and 13 expired. Strict nearest also excludes the interior 10.
+  assert_eq(s.progress().retained_stamps, 2)
+  assert_eq(s.push(Samples, @tickjoin.tick("k", 11)), Ok(5))
+  assert_eq(s.advance(Samples, 12).unwrap()[0].hit.unwrap().row, 5)
+  assert_eq(s.progress().retained_stamps, 0)
+}
+
+///|
+test "strict candidates without a representable event consume no capacity" {
+  for
+    (direction, time) in [
+      (@tickjoin.Backward, @int64.MAX_VALUE),
+      (Forward, @int64.MIN_VALUE),
+    ] {
+    let s = @tickjoin.Stream::new(
+      direction~,
+      tolerance=@uint64.MAX_VALUE,
+      allow_exact=false,
+      max_stamps=0,
+    )
+    assert_eq(s.push(Samples, @tickjoin.tick("z", time)), Ok(0))
+    assert_eq(s.push(Samples, @tickjoin.tick("z", 0)), Err(Capacity(Samples)))
+  }
+}
