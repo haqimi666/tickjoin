@@ -20,7 +20,7 @@ priv struct Sample {
 priv struct Request {
   events : Array[Event]
   samples : Array[Sample]
-  selected : Int32
+  selected : Json
   start : String
   stop : String
   direction : String
@@ -76,6 +76,7 @@ priv struct Window {
 ///|
 #derive(ToJson)
 priv struct Answer {
+  selected : Int32
   decisions : Array[Decision]
   evidence : Evidence
   matched : Int32
@@ -158,11 +159,51 @@ fn mean_text(total : @tickjoin.Integral) -> String? {
 }
 
 ///|
+/// Decode the original JSON token once, without a floating-point exponent.
+/// For 0.01200e3 the coefficient is 12 and an exponent of 3 leaves no
+/// trailing zeros to append. An event index has at most three digits.
+fn event_row(value : Json) -> Int32? {
+  guard value is Number(_, repr=Some(raw)) else { return None }
+  let end = raw.find_by(c => c == 'e' || c == 'E').unwrap_or(raw.length())
+  let mantissa = raw[:end].trim_start(chars="-")
+  let (units, decimals) = mantissa.split_once(".").unwrap_or((mantissa, ""))
+  let digits = (units.to_owned() + decimals.to_owned()).trim_start(chars="0")
+  if digits.is_empty() {
+    return Some(0)
+  }
+  let coefficient = digits.trim_end(chars="0")
+  if raw.has_prefix("-") || coefficient.length() > 3 {
+    return None
+  }
+  let power = if end == raw.length() {
+    0
+  } else {
+    @string.parse_int(raw[end + 1:].trim_start(chars="+"), radix=10) catch {
+      _ => return None
+    }
+  }
+  let shift = decimals.length() - (digits.length() - coefficient.length())
+  if power < shift || power > shift + 3 - coefficient.length() {
+    return None
+  }
+  let mut row = @string.parse_int(coefficient, radix=10) catch {
+    _ => return None
+  }
+  for _ in 0..<(power - shift) {
+    row *= 10
+  }
+  Some(row)
+}
+
+///|
 fn analyze(req : Request) -> Answer raise InputError {
   if req.events.length() > 128 || req.samples.length() > 512 {
     raise Invalid("演示最多接收 128 条事件和 512 条采样")
   }
-  if req.selected < 0 || req.selected >= req.events.length() {
+  guard event_row(req.selected) is Some(selected) else {
+    raise Invalid("selected 应为事件原始行号，从 0 开始。")
+  }
+  if selected >= req.events.length() {
     raise Invalid("请选择已有的事件")
   }
   let start = signed(req.start, "区间起点")
@@ -201,7 +242,7 @@ fn analyze(req : Request) -> Answer raise InputError {
   }
   let index = @tickjoin.Index::new(samples)
   let decisions = events.map(e => decision(e, index.explain(e, policy~).result))
-  let picked = events[req.selected]
+  let picked = events[selected]
   let detail = index.explain(picked, policy~)
   let evidence : Evidence = {
     before: detail.before.map(source),
@@ -236,6 +277,7 @@ fn analyze(req : Request) -> Answer raise InputError {
     }),
   }
   {
+    selected,
     decisions,
     evidence,
     matched: counts.matched(),
@@ -253,30 +295,6 @@ priv struct Problem {
 }
 
 ///|
-/// The parser has checked the syntax. Count the decimal places that an
-/// exponent must shift to make an integer. 1.2300 needs +2, 1200 allows -2.
-fn whole_row(raw : String) -> Bool {
-  let end = raw.find_by(c => c == 'e' || c == 'E').unwrap_or(raw.length())
-  let mantissa = raw[:end].trim_start(chars="-")
-  let (units, decimals) = mantissa.split_once(".").unwrap_or((mantissa, ""))
-  let places = decimals.trim_end(chars="0").length()
-  let significant = units.trim_end(chars="0").length()
-  if significant == 0 && places == 0 {
-    return true
-  }
-  let power = if end == raw.length() {
-    0
-  } else {
-    let exp = raw[end + 1:].trim_start(chars="+")
-    @string.parse_int(exp, radix=10) catch {
-      _ => return false
-    }
-  }
-  let minimum = if places > 0 { places } else { significant - units.length() }
-  power >= minimum
-}
-
-///|
 /// Run the same public operations used by command-line consumers.
 #export_name("analyze")
 pub fn evaluate(input : String) -> String {
@@ -290,12 +308,6 @@ pub fn evaluate(input : String) -> String {
     let model = match parsed {
       { "input": source, "result": _, .. } => source
       _ => parsed
-    }
-    guard model is { "selected": Number(_, repr=Some(raw)), .. } &&
-      whole_row(raw) else {
-      return @json.to_json(Problem::{
-        error: "selected 应为事件原始行号，从 0 开始。",
-      }).stringify()
     }
     @json.from_json(model)
   } catch {

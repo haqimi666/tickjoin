@@ -81,7 +81,34 @@ for (const [token, row] of [
   const raw = '{"input":' + withRow(token) + ',"result":{"selected":1e-999}}';
   const read = readRecords(raw, analyze);
   assert.ok(read.input.selected === row);
-  assert.deepEqual(read.result, run({ selected: row }));
+  assert.deepEqual({ selected: read.input.selected, ...read.result }, run({ selected: row }));
+}
+
+// A rounded exponent used to select group B in the table and group A
+// for the window. All of these tokens denote row 10, even on first load.
+const twoGroups = {
+  ...example,
+  events: Array.from({ length: 11 }, (_, i) => ({ key: i === 10 ? "B" : "A", time: "100" })),
+  samples: [
+    { key: "A", time: "100", value: "1" },
+    { key: "B", time: "100", value: "10" },
+  ],
+};
+for (const token of [
+  "10",
+  "0." + "0".repeat(99_999) + "1e100001",
+  "1" + "0".repeat(100_002) + "e-100001",
+  "1e+" + "0".repeat(100_001) + "1",
+]) {
+  const raw = JSON.stringify(twoGroups).replace('"selected":0', '"selected":' + token);
+  const session = readRecords(raw, analyze);
+  const { input, result } = session;
+  assert.equal(input.selected, 10);
+  assert.equal(input.events[input.selected].key, "B");
+  assert.equal(result.decisions[input.selected].hit.row, 1);
+  assert.equal(result.evidence.first, 1);
+  assert.equal(result.window.mean, "10");
+  assert.deepEqual(readRecords(writeRecords(input, result), analyze), session);
 }
 
 const extras = { ...example, other: "not a workbench field" };

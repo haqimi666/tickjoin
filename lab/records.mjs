@@ -99,10 +99,9 @@ export function readRecords(raw, analyze) {
     Object.hasOwn(record, "result")
       ? record.input
       : record;
-  if (!Number.isInteger(model?.selected)) throw new Error("selected 应为事件原始行号，从 0 开始。");
-
-  // Pass the original text through the duplicate-key check as well.
-  const result = JSON.parse(analyze(raw));
+  // Use the exact row decoded by the engine for both display and replay.
+  // Export it once, with the input, as in previously saved sessions.
+  const { selected, ...result } = JSON.parse(analyze(raw));
   if (result.error) throw new Error(result.error);
   for (const [name, max] of [
     ["title", 48],
@@ -114,20 +113,8 @@ export function readRecords(raw, analyze) {
       throw new Error(`${name} 应为不超过 ${max} 个字符的字符串。`);
     }
   }
-  const {
-    title,
-    note,
-    unit,
-    measure,
-    start,
-    stop,
-    direction,
-    tolerance,
-    hold,
-    allow_exact,
-    later,
-    selected,
-  } = model;
+  const { title, note, unit, measure, start, stop, direction, tolerance, hold, allow_exact, later } =
+    model;
   const events = model.events.map(({ key, time, name }) => {
     if (key.length > 64 || (name != null && (typeof name !== "string" || name.length > 64))) {
       throw new Error("事件键和名称应为 64 个字符以内的字符串。");
