@@ -120,7 +120,7 @@ fn main {
 }
 ```
 
-已有 Arrow 文件时，[列式表适配器](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/README.md)可直接给事件表加三列，记录采样行号、时间和时差。跨批次的行号可用于回查原采样表的任意列。[独立对照脚本](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/compare_pandas.py)可用 pandas 和 Python 整数逐行复核。文件编解码使用 [MoonArrow](https://github.com/buildliming/MoonArrow)（MIT），互操作测试使用 [PyArrow](https://arrow.apache.org/docs/python/ipc.html)（Apache-2.0）。
+已有 Arrow 文件时，[列式表适配器](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/README.md)可直接给事件表加三列，记录采样行号、时间和时差。跨批次的行号可用于回查原采样表的任意列。已有 PyArrow 表时，可以只传键和时间，将匹配结果附回原表，分类和小数等载荷列无需转换。[独立对照脚本](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/compare_pandas.py)可用 pandas 和 Python 整数逐行复核。文件编解码使用 [MoonArrow](https://github.com/buildliming/MoonArrow)（MIT），Python 表格接入和互操作测试使用 [PyArrow](https://arrow.apache.org/docs/python/ipc.html)（Apache-2.0）。
 
 [用法](guide.mbt.md) · [公共接口](pkg.generated.mbti)
 

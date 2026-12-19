@@ -3,6 +3,17 @@ extern "js" fn reject(message : String) -> Bytes =
   #| (message) => { throw new Error(message) }
 
 ///|
+fn decode_issue(side : String, err : @arrow.ArrowError) -> String {
+  let problem = side + " IPC: " + @debug.to_string(err)
+  match err {
+    Unsupported(_) =>
+      problem +
+      ". For unrelated payload columns, see projected.py (key and time only)."
+    _ => problem
+  }
+}
+
+///|
 /// Take two Arrow IPC files and an optional decimal distance. The host
 /// deals with paths and exclusive file creation. Bytes cross as Uint8Array.
 #export_name("joinIpc")
@@ -38,11 +49,13 @@ pub fn join_ipc(
     tolerance?,
     tie=if later { Later } else { Earlier },
   )
-  try {
-    let events = @arrow.Table::from_file(left)
-    let samples = @arrow.Table::from_file(right)
-    @adapter.annotate(events, samples, policy=options, status~).to_file()
-  } catch {
+  let events = @arrow.Table::from_file(left) catch {
+    e => return reject(decode_issue("events", e))
+  }
+  let samples = @arrow.Table::from_file(right) catch {
+    e => return reject(decode_issue("samples", e))
+  }
+  @adapter.annotate(events, samples, policy=options, status~).to_file() catch {
     e => reject(@debug.to_string(e))
   }
 }

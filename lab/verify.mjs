@@ -232,9 +232,70 @@ for (const model of [example, edge, dense, { ...example, selected: 5 }, { ...exa
     const { svg } = chart(model, report, width);
     assert.ok(svg.startsWith("<svg") && svg.endsWith("</svg>"));
     assert(!/NaN|Infinity|<x>/.test(svg));
-    assert.ok(svg.includes(`data-jump="${model.selected}"`));
+    assert.ok(svg.includes(`data-event="${model.selected}"`));
   }
 }
+
+// Projected coordinates can coincide even when the 64-bit times differ.
+// Following each click must visit the original row, not a sorted index.
+function targets(model, width = 331) {
+  const { svg } = chart(model, run(model), width);
+  const links = [...svg.matchAll(/<g data-event="(\d+)" data-jump="(\d+)"/g)];
+  const boxes = [...svg.matchAll(/<rect x="([\d.]+)" y="45" width="([\d.]+)" height="24"/g)]
+    .map(([, start, size]) => [Number(start), Number(size)])
+    .sort((a, b) => a[0] - b[0]);
+  assert.equal(boxes.length, links.length);
+  for (const [i, [start, size]] of boxes.entries()) {
+    assert.ok(size > 0);
+    if (i) assert.ok(boxes[i - 1][0] + boxes[i - 1][1] <= start);
+  }
+  return links.map(([, row, next]) => [Number(row), Number(next)]).sort((a, b) => a[0] - b[0]);
+}
+const shared = {
+  ...example,
+  events: [
+    example.events[0],
+    example.events[2],
+    { key: "A", time: "0104", name: "第二次启动" },
+    example.events[3],
+  ],
+};
+assert.deepEqual(targets(shared), [
+  [0, 2],
+  [3, 3],
+]);
+assert.ok(chart(shared, run(shared), 331).svg.includes(">#0 ×2</text>"));
+assert.deepEqual(targets({ ...shared, selected: 2 }), [
+  [2, 0],
+  [3, 3],
+]);
+assert.deepEqual(targets({ ...shared, selected: 3 }), [
+  [0, 0],
+  [3, 3],
+]);
+assert.deepEqual(targets({ ...shared, selected: 1 }), [[1, 1]]);
+for (let selected = 0; selected < dense.events.length; selected++) {
+  assert.deepEqual(targets({ ...dense, selected, samples: [] }), [
+    [selected, (selected + 1) % dense.events.length],
+  ]);
+}
+const compressed = {
+  ...edge,
+  events: [
+    { key: "", time: "100" },
+    { key: "", time: "101" },
+  ],
+};
+assert.deepEqual(targets(compressed), [[0, 1]]);
+assert.deepEqual(targets({ ...compressed, selected: 1 }), [[1, 0]]);
+assert.notEqual(run(compressed).decisions[0].hit.distance, run(compressed).decisions[1].hit.distance);
+const neighbors = {
+  ...example,
+  start: "0",
+  stop: "187",
+  events: Array.from({ length: 128 }, (_, i) => ({ key: "A", time: String(i) })),
+};
+assert.equal(targets(neighbors, 250).length, neighbors.events.length);
 
 // Reproduce a timer firing before the very first frame. Its match must be
 // preserved even though there is no preceding frame to supply an interval.

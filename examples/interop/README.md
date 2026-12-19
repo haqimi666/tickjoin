@@ -42,6 +42,30 @@ node align.mjs commands.arrow readings.arrow response.arrow --direction forward 
 
 使用 [adapter.mbt](adapter.mbt) 的 `annotate` 可以分别指定两张表的键和时间列。这个示例会将文件读入内存，支持的 IPC 类型、编码和大小限制以 MoonArrow 为准。0.2.3 可保留表结构和字段上的 UTF-8 元数据，遇到文件尾或消息级自定义元数据、压缩数据、Float16 或 Decimal 列会报错。大文件分批在线处理可使用核心库的 `Stream` 接口。
 
+## 只传键与时间，保留原表里的分类数据
+
+文件命令会解码两张表的所有列。MoonArrow 0.2.3 支持的字典列限于顶层、Int32 索引、Utf8 或 Binary 值。pandas 的分类列可能使用 Int8 索引或 LargeUtf8 值，即使这个列不参与匹配，也会令整份文件解码失败。错误中的 `events IPC` 和 `samples IPC` 分别指事件文件与采样文件。
+
+使用 PyArrow 时，可以只传 `key` 和 `time`，把结果列附到原事件表。先按上文构建 JS 入口，并按下文安装 PyArrow。在本目录运行以下 Python 代码。
+
+```python
+import pyarrow as pa
+from projected import align_tables
+
+events = pa.table({"key": ["A", "A"], "time": [101, 99]})
+phase = pa.array(["warm", "hot"]).dictionary_encode().cast(
+    pa.dictionary(pa.int8(), pa.string())
+)
+samples = pa.table({"key": ["A", "A"], "time": [100, 102], "phase": phase})
+joined = align_tables(events, samples, tolerance=1, status=True)
+print(joined["tj_row"].to_pylist())                    # [0, None]
+print(samples["phase"].take(joined["tj_row"]).to_pylist())  # ['warm', None]
+```
+
+[align_tables](projected.py) 接受两个 `pyarrow.Table`。输入可来自 `pa.Table.from_pandas` 或 `pa.ipc.open_file(...).read_all()`。保留事件表原列、顺序和表结构元数据，`tj_row` 仍按采样表原顺序编号。字符串字典键仅在传递时解码，其他类型的键不会被转成字符串。时间类型和匹配策略沿用文件命令。可选参数为 `direction="backward"`、`tolerance=None`（整数或不限）、`strict=False`、`later=False`、`status=False`。
+
+调用时会在临时目录写入两张只含键和时间的表，启动本机 Node.js 运行 MoonBit，并读回带有匹配列的表。两列本身仍需符合 MoonArrow 的类型和规模限制。函数作用于内存中的表，原文件的压缩格式、批次或文件尾属性不在它的处理范围内。
+
 ## 用另一种实现写入和复读
 
 在独立 Python 环境中运行下面两条命令。脚本会创建临时表并调用上面构建的程序，不需要准备输入数据。
@@ -69,6 +93,6 @@ python compare_pandas.py
 ## 依赖
 
 - [shunge/arrow](https://mooncakes.io/docs/shunge/arrow) 0.2.3（MIT）提供表格和 IPC 读写。
-- [PyArrow](https://arrow.apache.org/docs/python/ipc.html) 23.0.1（Apache-2.0）只用于跨语言校验。
+- [PyArrow](https://arrow.apache.org/docs/python/ipc.html) 23.0.1（Apache-2.0）用于 Python 表格接入和跨语言校验。
 - [pandas](https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html) 3.0.5（[BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE)）只用于离线对照。
 - JavaScript 入口负责解析参数和读写文件，匹配在 MoonBit 中完成。

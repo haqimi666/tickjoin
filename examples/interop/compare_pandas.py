@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import pandas as pd
 import pyarrow as pa
 
+from projected import align_tables
 from verify import align, write
 
 
@@ -77,6 +78,16 @@ def integer_rows(events, samples, direction, strict, limit, later):
 
 
 def verify(folder):
+    frame = pd.DataFrame({
+        "key": pd.Categorical(["A", "B"]),
+        "time": [1, 3],
+        "phase": pd.Categorical(["ok", "idle"]),
+    })
+    table = pa.Table.from_pandas(frame)
+    annotated = align_tables(table, table)
+    pd.testing.assert_frame_equal(annotated.select(table.column_names).to_pandas(), frame)
+    assert annotated["tj_row"].to_pylist() == [0, 1]
+
     random = Random(1729)
     directions = ("backward", "forward", "nearest")
     keys = ["A", "B", "电机", ""]

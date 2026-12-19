@@ -6,6 +6,8 @@ from tempfile import TemporaryDirectory
 import pyarrow as pa
 from pyarrow import ipc
 
+from projected import align_tables
+
 
 HERE = Path(__file__).resolve().parent
 
@@ -28,6 +30,66 @@ def align(events, samples, output, *args, error=None):
     assert result.returncode == 0, result.stderr
     with ipc.open_file(pa.BufferReader(output.read_bytes())) as reader:
         return reader.read_all(), reader.num_record_batches
+
+
+def check_projected(folder):
+    # A common categorical representation cannot be decoded as a whole IPC
+    # table by MoonArrow 0.2.3. Its data need not enter the time index.
+    def category(values, kind):
+        return pa.array(values, type=kind).dictionary_encode().cast(
+            pa.dictionary(pa.int8(), kind)
+        )
+
+    plain = pa.table({"key": ["A", "B", "A"], "time": [10, 1, 12]})
+    left = folder / "plain.arrow"
+    right = folder / "category.arrow"
+    unused = folder / "unwritten.arrow"
+    write(left, plain, 2)
+    for kind in [pa.string(), pa.large_string()]:
+        payload = category(["ok", None, "warm"], kind)
+        source = plain.append_column("phase", payload)
+        write(right, source, 2)
+        align(left, right, unused, error="samples IPC: Unsupported")
+        align(right, left, unused, error="events IPC: Unsupported")
+        assert not unused.exists()
+        result = align_tables(source, source)
+        assert result["tj_row"].to_pylist() == [0, 1, 2]
+        assert result.select(source.column_names).equals(source, check_metadata=True)
+
+    series = pa.table({
+        "key": category(["A", "B", "A", "A"], pa.large_string()),
+        "time": [10, 1, 14, 10],
+        "reading": pa.array([10, 11, None, 12], pa.decimal128(8, 0)),
+    })
+    events = plain.append_column("phase", category(["ok", None, "warm"], pa.large_string()))
+    events = events.replace_schema_metadata({b"source": b"run-5"})
+    events = pa.concat_tables([events.slice(0, 1), events.slice(1)])
+    joined = align_tables(events, series, direction="nearest", tolerance=2,
+                          later=True, status=True)
+    assert joined.select(events.column_names).equals(events, check_metadata=True)
+    assert joined["tj_row"].to_pylist() == [3, 1, 2]
+    assert joined["tj_status"].to_pylist() == ["same", "same", "later"]
+    assert not joined.schema.field("tj_status").nullable
+    assert align_tables(events, series, strict=True)["tj_row"].to_pylist() == [None, None, 3]
+    assert align_tables(events.slice(0, 0), series).num_rows == 0
+    gaps = align_tables(events, series.slice(0, 0), status=True)
+    assert gaps["tj_status"].to_pylist() == ["unknown_key"] * 3
+
+    def rejected(table, expected, **options):
+        try:
+            align_tables(table, series, **options)
+        except ValueError as error:
+            assert expected in str(error), str(error)
+        else:
+            raise AssertionError(expected)
+
+    rejected(joined, "output field")
+    rejected(events.append_column("phase", events["phase"]), "duplicate")
+    rejected(events.drop(["key"]), "missing key")
+    rejected(events, "unsigned", tolerance=2**64)
+    rejected(events, "nearest", later=True)
+    rejected(events.set_column(1, "time", pa.array([1, None, 2])), "null time")
+    print("Projected dictionary and decimal payloads, checked both input diagnostics.")
 
 
 def check(folder):
@@ -103,3 +165,4 @@ def check(folder):
 if __name__ == "__main__":
     with TemporaryDirectory() as name:
         check(Path(name))
+        check_projected(Path(name))

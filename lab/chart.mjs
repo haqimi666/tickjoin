@@ -150,20 +150,54 @@ export function chart(data, report, width) {
     lines.push(`<rect x="${middle - 48}" y="88" width="96" height="24" rx="7" fill="#fff2e6"/>`);
     text(middle, 104, msg, "selected");
   }
-  // Draw the active marker last, including when two events share a time.
-  const byPriority = (a, b) => Number(a.i === data.selected) - Number(b.i === data.selected);
-  const used = [];
-  for (const row of events.sort(byPriority)) {
-    const active = row.i === data.selected;
-    const a = x(row.time);
-    const title = `事件 ${row.i} · ${row.time} ${data.unit}`;
+  // Rows that land on the same pixel share a marker. Keep input order
+  // within the group, even when distinct timestamps project to one pixel.
+  const clusters = new Map();
+  for (const event of events) {
+    const pixel = Math.round(x(event.time));
+    if (!clusters.has(pixel)) clusters.set(pixel, []);
+    clusters.get(pixel).push(event);
+  }
+  const pixels = [...clusters.keys()].sort((a, b) => a - b);
+  const markers = pixels.map((pos, i) => {
+    const rows = clusters.get(pos);
+    const current = rows.findIndex((e) => e.i === data.selected);
+    const active = current !== -1;
+    const point = rows[active ? current : 0];
+    const jump = rows[(current + 1) % rows.length].i;
+    const count = rows.length;
+    const suffix = count > 1 ? " ×" + count : "";
+    const label = "#" + point.i + suffix;
+    const title =
+      "事件 #" +
+      point.i +
+      " · " +
+      point.time +
+      " " +
+      data.unit +
+      (count > 1 ? " · 重合 " + count + " 条，点击切换至 #" + jump : "");
+    // Adjacent hit areas meet at their midpoint and never cover each other.
+    const start = i ? Math.max(pos - 12, (pixels[i - 1] + pos) / 2) : pos - 12;
+    const end = i + 1 < pixels.length ? Math.min(pos + 12, (pixels[i + 1] + pos) / 2) : pos + 12;
+    return { active, pos, jump, row: point.i, label, title, start, end };
+  });
+  // Paint the active diamond over its neighbors and reserve its label first.
+  markers.sort((a, b) => Number(a.active) - Number(b.active));
+  for (const { active, pos: a, jump, row, title, start, end } of markers) {
     lines.push(
-      `<g data-jump="${row.i}"><title>${escapeText(title)}</title><circle cx="${a}" cy="57" r="12" fill="${active ? "#ffead4" : "transparent"}"/><rect class="point" x="${a - 5.5}" y="51.5" width="11" height="11" rx="1.6" transform="rotate(45 ${a} 57)" fill="${active ? "#df731f" : "#96a9ae"}"/></g>`,
+      `<g data-event="${row}" data-jump="${jump}"><title>${escapeText(title)}</title>
+         <circle cx="${a}" cy="57" r="12" pointer-events="none" fill="${active ? "#ffead4" : "transparent"}"/>
+         <rect class="point" pointer-events="none" x="${a - 5.5}" y="51.5" width="11" height="11" rx="1.6" transform="rotate(45 ${a} 57)" fill="${active ? "#df731f" : "#96a9ae"}"/>
+         <rect x="${start}" y="45" width="${end - start}" height="24" fill="transparent"/></g>`,
     );
-    const label = "#" + row.i;
-    if (active || (Math.abs(a - qx) > 34 && used.every((pos) => Math.abs(pos - a) > 34))) {
-      text(a, 42, label, active ? "selected" : "");
-      used.push(a);
+  }
+  const used = [];
+  for (const { active, label, pos: a } of markers.reverse()) {
+    const half = label.length * 4 + 3;
+    const pos = Math.max(half, Math.min(w - half - 1, a));
+    if (used.every(([v, h]) => Math.abs(pos - v) > h + half)) {
+      text(pos, 42, label, active ? "selected" : "");
+      used.push([pos, half]);
     }
   }
   const groups = new Map();
