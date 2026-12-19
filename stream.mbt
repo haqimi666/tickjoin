@@ -28,6 +28,7 @@ pub struct Progress {
   accepted_samples : Int32
   pending_events : Int32
   retained_stamps : Int32
+  retained_rows : Int32
   events_through : Int64?
   samples_through : Int64?
   closed : Bool
@@ -48,6 +49,7 @@ pub struct Stream {
   priv mut next_sample : Int32
   priv mut waiting : Int32
   priv mut retained : Int32
+  priv mut live_rows : Int32
   priv mut events_through : Int64?
   priv mut samples_through : Int64?
   priv mut closed : Bool
@@ -75,6 +77,7 @@ pub fn Stream::new(
     next_sample: 0,
     waiting: 0,
     retained: 0,
+    live_rows: 0,
     events_through: None,
     samples_through: None,
     closed: false,
@@ -88,6 +91,7 @@ pub fn Stream::progress(self : Stream) -> Progress {
     accepted_samples: self.next_sample,
     pending_events: self.waiting,
     retained_stamps: self.retained,
+    retained_rows: self.live_rows,
     events_through: self.events_through,
     samples_through: self.samples_through,
     closed: self.closed,
@@ -147,13 +151,52 @@ fn obsolete(time : Int64, bounds : (Int64, Int64)?, options : Policy) -> Bool {
 }
 
 ///|
+fn report_release(output : Array[Int32]?, row : Int32) -> Unit {
+  if output is Some(ids) {
+    ids.push(row)
+  }
+}
+
+///|
+/// A fixed direction can use at most one end of a duplicate run.
+/// Nearest may use either end depending on the event time.
+fn Stream::replace_stamp(
+  self : Stream,
+  old : Stamp,
+  row : Int32,
+  released : Array[Int32]?,
+) -> Stamp {
+  match self.policy.direction {
+    Backward => {
+      report_release(released, old.last)
+      { time: old.time, first: row, last: row, }
+    }
+    Forward => {
+      report_release(released, row)
+      old
+    }
+    Nearest => {
+      if old.first == old.last {
+        self.live_rows += 1
+      } else {
+        report_release(released, old.last)
+      }
+      { ..old, last: row, }
+    }
+  }
+}
+
+///|
 /// Accept an event or sample and return its original row. Data for an
 /// input at or before its own watermark is late, even at the boundary.
-/// A sample already too old for every possible event still gets a row.
+/// Pass released to collect sample rows that future results cannot use.
+/// Even the newly accepted row can be released immediately, for example
+/// a superseded duplicate or a reading older than every possible window.
 pub fn Stream::push(
   self : Stream,
   input : Input,
   item : Tick,
+  released? : Array[Int32],
 ) -> Result[Int32, StreamError] {
   if self.closed {
     return Err(Closed)
@@ -181,10 +224,12 @@ pub fn Stream::push(
       if row == @int.MAX_VALUE {
         return Err(RowLimit(Samples))
       }
-      if !obsolete(time, self.event_range(), self.policy) {
+      if obsolete(time, self.event_range(), self.policy) {
+        report_release(released, row)
+      } else {
         let key = item.key
         if self.groups.get(key) is Some(group) && group.get(time) is Some(old) {
-          group[time] = { ..old, last: row, }
+          group[time] = self.replace_stamp(old, row, released)
         } else {
           if self.max_stamps is Some(n) &&
             self.retained.reinterpret_as_uint() >= n {
@@ -196,6 +241,7 @@ pub fn Stream::push(
           group[time] = { time, first: row, last: row, }
           self.by_time.get_or_init(time, () => []).push(key)
           self.retained += 1
+          self.live_rows += 1
         }
       }
       self.next_sample += 1
@@ -230,10 +276,18 @@ fn Stream::discard_time(
   self : Stream,
   time : Int64,
   keys : Array[String],
+  released : Array[Int32]?,
 ) -> Unit {
   self.by_time.remove(time)
   for key in keys {
     let group = self.groups[key]
+    let stamp = group[time]
+    report_release(released, stamp.first)
+    self.live_rows -= 1
+    if stamp.last != stamp.first {
+      report_release(released, stamp.last)
+      self.live_rows -= 1
+    }
     group.remove(time)
     if group.is_empty() {
       self.groups.remove(key)
@@ -243,15 +297,15 @@ fn Stream::discard_time(
 }
 
 ///|
-fn Stream::reclaim(self : Stream) -> Unit {
+fn Stream::reclaim(self : Stream, released : Array[Int32]?) -> Unit {
   let bounds = self.event_range()
   while self.by_time.first() is Some((time, keys)) &&
         obsolete(time, bounds, self.policy) {
-    self.discard_time(time, keys)
+    self.discard_time(time, keys, released)
   }
   while self.by_time.last() is Some((time, keys)) &&
         obsolete(time, bounds, self.policy) {
-    self.discard_time(time, keys)
+    self.discard_time(time, keys, released)
   }
   // With one possible event time, strict nearest can leave an interior
   // hole surrounded by two useful samples.
@@ -259,7 +313,7 @@ fn Stream::reclaim(self : Stream) -> Unit {
     first == last &&
     !self.policy.allow_exact &&
     self.by_time.get(first) is Some(keys) {
-    self.discard_time(first, keys)
+    self.discard_time(first, keys, released)
   }
 }
 
@@ -278,7 +332,7 @@ fn Stream::ready(self : Stream, time : Int64) -> Bool {
 }
 
 ///|
-fn Stream::drain(self : Stream) -> Array[Emission] {
+fn Stream::drain(self : Stream, released : Array[Int32]?) -> Array[Emission] {
   let out = []
   while self.pending.first() is Some((time, events)) && self.ready(time) {
     ignore(self.pending.pop_first())
@@ -292,17 +346,19 @@ fn Stream::drain(self : Stream) -> Array[Emission] {
     }
     self.waiting -= events.length()
   }
-  self.reclaim()
+  self.reclaim(released)
   out
 }
 
 ///|
 /// Promise that this input has no more records at or before through.
 /// Return newly final events in time order, then in arrival order for ties.
+/// Consume these events before dropping any payloads appended to released.
 pub fn Stream::advance(
   self : Stream,
   input : Input,
   through : Int64,
+  released? : Array[Int32],
 ) -> Result[Array[Emission], StreamError] {
   if self.closed {
     return Err(Closed)
@@ -314,17 +370,21 @@ pub fn Stream::advance(
     Events => self.events_through = Some(through)
     Samples => self.samples_through = Some(through)
   }
-  Ok(self.drain())
+  Ok(self.drain(released))
 }
 
 ///|
 /// End both inputs and return all outstanding results exactly once.
-pub fn Stream::finish(self : Stream) -> Array[Emission] {
+/// After consuming the output, every remaining sample row may be dropped.
+pub fn Stream::finish(
+  self : Stream,
+  released? : Array[Int32],
+) -> Array[Emission] {
   if self.closed {
     return []
   }
   self.closed = true
   self.events_through = Some(@int64.MAX_VALUE)
   self.samples_through = Some(@int64.MAX_VALUE)
-  self.drain()
+  self.drain(released)
 }

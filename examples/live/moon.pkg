@@ -1,0 +1,5 @@
+import {
+  "haqimi666/tickjoin",
+}
+
+pkgtype(kind: "executable")

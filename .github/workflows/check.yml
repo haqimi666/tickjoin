@@ -26,6 +26,7 @@ jobs:
       - run: moon test --release --target ${{ matrix.target }}
       - run: moon bench --build-only --target ${{ matrix.target }}
       - run: moon run examples/power --target ${{ matrix.target }}
+      - run: moon run examples/live --target ${{ matrix.target }}
       - run: moon info && git diff --exit-code
       - name: Check Arrow table integration
         working-directory: examples/interop

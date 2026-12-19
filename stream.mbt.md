@@ -58,3 +58,56 @@ test "retry a sample after both inputs finish the earlier millisecond" {
   assert_eq(s.finish()[0].hit.unwrap().row, 1)
 }
 ```
+
+## 释放原始采样
+
+`Stream` 保存行号。图像、读数或配置对象仍由调用方保存。若把这些值一直追加到数组，内部清理了时间戳，外部数组仍会随运行时间增长。
+
+可以准备一个 `Array[Int32]`，在每次 `push(Samples, ...)`、两侧的 `advance` 及 `finish` 中传入 `released`。方法会追加从此以后不再使用的采样行号。它不持有该数组，也不重发之前省略的通知。
+
+1. 接收一条采样成功后，先用返回行号保存它的值。这次接收的行号也可能立刻出现在释放列表里。
+2. 先消费本次返回的全部事件。它们仍可能用到本次释放的行，甚至多个事件会用到同一行。
+3. 再按列表删除载荷，清空列表。失败的操作不会增加通知。
+4. 事件载荷可在对应的 `event_row` 输出后单独释放。`released` 只包含采样行号。
+
+```mbt check
+///|
+test "keep the value until the last result has been read" {
+  let s = @tickjoin.Stream::new(tolerance=0)
+  let payload : Map[Int32, String] = Map([])
+  let released = []
+  let at = @tickjoin.tick("door", 5)
+  let id = s.push(Samples, at, released~).unwrap()
+  payload[id] = "open"
+  ignore(s.push(Events, at).unwrap())
+  assert_eq(s.advance(Events, 5, released~), Ok([]))
+  let events = s.advance(Samples, 5, released~).unwrap()
+  assert_eq(released, [id])
+  assert_eq(payload[events[0].hit.unwrap().row], "open")
+  for row in released {
+    payload.remove(row)
+  }
+  released.clear()
+  assert_eq(payload.length(), s.progress().retained_rows)
+  assert_eq(payload.length(), 0)
+}
+```
+
+同键同刻的多条采样中，回看只留下最后一行，向前只留下第一行。最近模式可能同时用到第一行和最后一行，所以每个时刻最多占两个行号。`retained_rows` 统计仍在使用的行号数。即使进度不动，持续收到同刻更新也无需保留中间版本。
+
+完整的[双通道示例](examples/live/main.mbt)每次送入 4 个乱序事件和 4 条采样。第一组的时刻 2 有三条采样，依次为第 0、2、3 行。时刻 1 在两次测量之间，等距选晚时取时刻 2 的首行。时刻 2 本身取最后一行。另一通道没有采样。
+
+```sh
+moon run examples/live
+```
+
+```text
+event 1 at 0 -> packet 1
+event 2 at 1 -> packet 0
+event 3 at 1 -> no reading
+event 0 at 2 -> packet 3
+16384 events, 4096 missing, 16384 packets released
+peak after draining: 5 packets, final: 0
+```
+
+这里的峰值在处理完每次通知后读取，只统计表中保留的采样条目。它随输入分布和水位线推进方式变化，不包括正在处理的一批数据或对象本身的字节大小。

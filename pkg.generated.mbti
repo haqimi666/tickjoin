@@ -102,6 +102,7 @@ pub struct Progress {
   accepted_samples : Int32
   pending_events : Int32
   retained_stamps : Int32
+  retained_rows : Int32
   events_through : Int64?
   samples_through : Int64?
   closed : Bool
@@ -120,11 +121,11 @@ pub struct Stream {
   max_stamps : UInt32?
   // private fields
 }
-pub fn Stream::advance(Self, Input, Int64) -> Result[Array[Emission], StreamError]
-pub fn Stream::finish(Self) -> Array[Emission]
+pub fn Stream::advance(Self, Input, Int64, released? : Array[Int32]) -> Result[Array[Emission], StreamError]
+pub fn Stream::finish(Self, released? : Array[Int32]) -> Array[Emission]
 pub fn Stream::new(tolerance~ : UInt64, direction? : Direction, allow_exact? : Bool, tie? : Tie, max_pending? : UInt32, max_stamps? : UInt32) -> Self
 pub fn Stream::progress(Self) -> Progress
-pub fn Stream::push(Self, Input, Tick) -> Result[Int32, StreamError]
+pub fn Stream::push(Self, Input, Tick, released? : Array[Int32]) -> Result[Int32, StreamError]
 
 #derive(Eq, @debug.Debug)
 pub(all) enum StreamError {
