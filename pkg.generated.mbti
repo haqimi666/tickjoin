@@ -52,6 +52,7 @@ pub struct Index {
 }
 pub fn Index::cover(Self, String, Int64, Int64, hold_for? : UInt64) -> Result[Coverage, InvalidInterval]
 pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
+pub fn Index::meter(Self, String, (Int32) -> Int64?, hold_for? : UInt64) -> Meter
 pub fn Index::new(Array[Tick]) -> Self
 
 #derive(Eq, @debug.Debug)
@@ -73,6 +74,11 @@ pub struct InvalidInterval {
   start : Int64
   stop : Int64
 }
+
+pub struct Meter {
+  // private fields
+}
+pub fn Meter::integrate(Self, Int64, Int64) -> Result[Integral, InvalidInterval]
 
 #derive(Eq, @debug.Debug)
 pub struct OrderError {

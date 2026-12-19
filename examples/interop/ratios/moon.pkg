@@ -1,0 +1,6 @@
+import {
+  "haqimi666/tickjoin",
+  "moonbitlang/core/int64",
+}
+
+pkgtype(kind: "executable")

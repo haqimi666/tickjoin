@@ -52,6 +52,10 @@ python compare_pandas.py
 
 [compare_pandas.py](compare_pandas.py) 固定随机种子，生成 2,048 条事件和 4,096 条乱序采样。pandas 的输入先按时间稳定排序，结果按原始事件行号还原。三种方向、两种同刻规则和三种时差限制共核对 36,864 条结果。每条都比较原行、原时刻和距离。时间轴两端的 440 条结果改用 Python 整数逐行枚举，覆盖等距选晚和最大无符号距离。
 
+## 核对加权均值
+
+在当前目录运行 `python verify_means.py`。这个检查只需要 MoonBit、Node.js 和 Python 标准库。[信号生成器](ratios/main.mbt)在两个后端分别构造 8,192 组两段信号，比较分段积分与预计算索引。Python 依据起止时刻和读数独立计算整数乘积，用 `fractions.Fraction` 得到精确比值，再逐位比较双精度均值。
+
 ## 依赖
 
 - [shunge/arrow](https://mooncakes.io/docs/shunge/arrow) 0.2.3（MIT）提供表格和 IPC 读写。

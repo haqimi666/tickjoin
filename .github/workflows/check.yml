@@ -36,7 +36,9 @@ jobs:
           moon fmt --check
           moon check . --deny-warn --target "$BACKEND"
           moon test . --target "$BACKEND"
-          moon info . && git diff --exit-code
+          moon check ratios --deny-warn --target "$BACKEND"
+          python3 verify_means.py "$BACKEND"
+          moon info . ratios && git diff --exit-code
       - name: Exchange IPC files with PyArrow
         if: matrix.target == 'js'
         working-directory: examples/interop

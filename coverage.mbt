@@ -41,13 +41,33 @@ pub struct Integral {
 }
 
 ///|
-/// Time-weighted mean over intervals with a known value.
+/// Time-weighted mean over intervals with a known value. Round the exact
+/// ratio once to the nearest Double, choosing an even significand on ties.
 pub fn Integral::mean(self : Integral) -> Double? {
   if self.covered == 0UL {
-    None
-  } else {
-    Some(self.weighted_sum.to_double() / self.covered.to_double())
+    return None
   }
+  if self.weighted_sum == 0N {
+    return Some(0.0)
+  }
+  let n = self.weighted_sum.abs()
+  let d = @bigint.BigInt::from_uint64(self.covered)
+  // A nonzero average of Int64 readings over at most 2^64-1 ticks has
+  // magnitude between 2^-64 and 2^63. Its binary64 result is normal.
+  let guess = n.bit_length() - d.bit_length()
+  let below = if guess >= 0 { n < d << guess } else { n << -guess < d }
+  let e = if below { guess - 1 } else { guess }
+  let num = n << (52 - e).max(0)
+  let den = d << (e - 52).max(0)
+  let q = num / den
+  let twice = (num - q * den) << 1
+  let up = twice > den || (twice == den && (q & 1N) == 1N)
+  let significand = q.to_uint64() + (if up { 1UL } else { 0UL })
+  // The leading bit contributes one exponent unit. Addition also handles
+  // the carry when rounding a value just below a power of two.
+  let bits = ((e + 1022).to_int64().reinterpret_as_uint64() << 52) + significand
+  let magnitude = bits.reinterpret_as_double()
+  Some(if self.weighted_sum < 0N { -magnitude } else { magnitude })
 }
 
 ///|
