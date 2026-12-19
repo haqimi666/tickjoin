@@ -36,7 +36,7 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 | `Nearest` | 绝对时间差最小的采样 | 过去和同刻取最后一行，未来取第一行 |
 
 - `tolerance` 为可接受的最大距离，包含端点。省略时不限距离。`allow_exact=false` 跳过与事件同刻的所有采样。
-- `Nearest` 遇到两个不同时间等距，默认选早的，可指定 `tie=Later`。若未来数据在决策时不可用，应使用 `Backward`。
+- `Nearest` 遇到两个不同时间等距，默认选早的，可指定 `tie=Later`。`Backward` 以记录的事件时间为准。若数据会事后补录，重建决策时已知的信息还需按到达时间筛选。
 - 时间差以 `UInt64` 表示，从最小到最大的 `Int64` 仍可精确表示。索引不保存调用方的数组引用。
 - 样本按键分组，每组按时间、行号排序。若共有 m 条采样，建索引最坏需 O(m log m) 次比较。查询在对应组的不同时刻上做二分查找。
 
@@ -68,6 +68,12 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 `Stream` 接收乱序事件和采样。两边各自报告一个已收齐的时间。假如事件发生在 20 毫秒，按最近值匹配、最多相差 4 毫秒且等距选晚，即使已有 16 毫秒的候选，仍要等采样端确认 24 毫秒及以前的记录已收齐。此时若补到一条 24 毫秒的采样，结果就会改变。回看模式只需等两边都收到 20 毫秒。
 
 `advance` 每次只返回新确认的事件，按时间、原始事件行排序。超过容量、迟到和进度倒退分别返回错误。积压量可用 `progress()` 查看。参见[乱序日志示例和内存边界](stream.mbt.md)。
+
+## 接入其他程序
+
+在另一个 MoonBit 工程中使用本地源码，可参考[独立工作区](https://github.com/haqimi666/tickjoin/tree/main/examples/interop)的 `moon.work` 和 `moon.mod`。在调用包的 `moon.pkg` 导入 `"haqimi666/tickjoin"`，然后按[用法](guide.mbt.md)调用。核心库只依赖 MoonBit 标准库。
+
+已有 Arrow 文件时，[列式表适配器](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/README.md)可直接给事件表加三列，记录采样行号、时间和时差。跨批次的行号可用于回查原采样表的任意列。[独立对照脚本](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/compare_pandas.py)可用 pandas 和 Python 整数逐行复核。文件编解码使用 [MoonArrow](https://github.com/buildliming/MoonArrow)（MIT），互操作测试使用 [PyArrow](https://arrow.apache.org/docs/python/ipc.html)（Apache-2.0）。
 
 [用法](guide.mbt.md) · [公共接口](pkg.generated.mbti)
 

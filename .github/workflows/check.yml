@@ -27,3 +27,22 @@ jobs:
       - run: moon bench --build-only --target ${{ matrix.target }}
       - run: moon run examples/power --target ${{ matrix.target }}
       - run: moon info && git diff --exit-code
+      - name: Check Arrow table integration
+        working-directory: examples/interop
+        env:
+          BACKEND: ${{ matrix.target }}
+        run: |
+          moon update
+          moon fmt --check
+          moon check . --deny-warn --target "$BACKEND"
+          moon test . --target "$BACKEND"
+          moon info . && git diff --exit-code
+      - name: Exchange IPC files with PyArrow
+        if: matrix.target == 'js'
+        working-directory: examples/interop
+        run: |
+          moon check bridge --target js --deny-warn
+          moon build bridge --target js --release
+          python3 -m venv "$RUNNER_TEMP/arrow-env"
+          "$RUNNER_TEMP/arrow-env/bin/python" -m pip install --only-binary=:all: --no-deps pyarrow==23.0.1
+          "$RUNNER_TEMP/arrow-env/bin/python" verify.py

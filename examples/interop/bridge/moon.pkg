@@ -1,0 +1,15 @@
+supported_targets = "js"
+
+import {
+  "local/tickjoin_arrow" @adapter,
+  "haqimi666/tickjoin",
+  "shunge/arrow",
+  "moonbitlang/core/string",
+  "moonbitlang/core/debug",
+}
+
+pkgtype(kind: "foreign_library")
+
+options(
+  link: { "js": { "format": "esm" } },
+)

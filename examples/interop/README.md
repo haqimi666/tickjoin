@@ -1,0 +1,60 @@
+# 给 Arrow 事件表附上匹配行
+
+这个工作区直接依赖上两级目录里的 TickJoin，以及 [MoonArrow 0.2.3](https://github.com/buildliming/MoonArrow)。从 Arrow IPC 文件读入两张表，在采样表上建索引，按批处理事件，结果仍为 Arrow 文件。三个输出列都可以为空。
+
+| 新列 | 类型 | 内容 |
+| --- | --- | --- |
+| `tj_row` | Int32 | 采样表全局行号，从 0 开始，跨批次连续 |
+| `tj_time` | 与输入时间列一致 | 所选采样的时间 |
+| `tj_gap` | UInt64 | 采样与事件的绝对时间差，单位沿用时间列 |
+
+## 运行
+
+从仓库根目录进入此工作区。MoonBit 测试覆盖 Wasm GC 和 JavaScript，文件命令还需要 Node.js 20 或更新版本。
+
+```sh
+cd examples/interop
+moon update
+moon test . --target wasm-gc
+moon test . --target js
+moon build bridge --target js --release
+node align.mjs --help
+```
+
+两份文件均需 `key` 和 `time` 列。键为 Utf8 或 LargeUtf8。时间为 Int64，或双方单位和时区标签相同的 Timestamp。使用 Int64 时，自行保证时钟、纪元和单位一致。空键值、空时间、字段名不唯一或事件表已有同名输出列时，命令会报错。无匹配时，事件行照常保留，只把三个新列置空。
+
+```sh
+node align.mjs events.arrow samples.arrow result.arrow --tolerance 3
+node align.mjs commands.arrow readings.arrow response.arrow --direction forward --strict
+```
+
+默认回看，省略 `--tolerance` 表示不限距离，传入时使用无符号十进制整数。`--strict` 排除同刻。最近方向可用 `--direction nearest --later` 把等距选择改为较晚的采样。输出路径必须是新文件。
+
+使用 [adapter.mbt](adapter.mbt) 的 `annotate` 可以分别指定两张表的键和时间列。这个示例会将文件读入内存，支持的 IPC 类型、编码和大小限制以 MoonArrow 为准。大文件分批在线处理可使用核心库的 `Stream` 接口。
+
+## 用另一种实现写入和复读
+
+在独立 Python 环境中运行下面两条命令。脚本会创建临时表并调用上面构建的程序，不需要准备输入数据。
+
+```sh
+python -m pip install --only-binary=:all: pyarrow==23.0.1
+python verify.py
+```
+
+[verify.py](verify.py) 创建的两条重复读数都发生在基准时刻后第 5 纳秒，分别在第 0 和第 3 行。查到同一时刻时，回看取第 3 行的 86 瓦，严格向前则跳过这两行。五条事件的回看结果按行号还原为 `[60, 155, 86, None, None]`。最后两条分别没有同键采样和超过了最大间隔。脚本还检查已有文件不被覆盖、输入时钟不同、空时间和最大 64 位时间差。
+
+## 对照行号、时间和距离
+
+```sh
+python -m pip install pandas==3.0.5
+python compare_pandas.py
+```
+
+[compare_pandas.py](compare_pandas.py) 固定随机种子，生成 2,048 条事件和 4,096 条乱序采样。pandas 的输入先按时间稳定排序，结果按原始事件行号还原。三种方向、两种同刻规则和三种时差限制共核对 36,864 条结果。每条都比较原行、原时刻和距离。时间轴两端的 440 条结果改用 Python 整数逐行枚举，覆盖等距选晚和最大无符号距离。
+
+## 依赖
+
+- [shunge/arrow](https://mooncakes.io/docs/shunge/arrow) 0.2.3（MIT）提供表格和 IPC 读写。
+- [PyArrow](https://arrow.apache.org/docs/python/ipc.html) 23.0.1（Apache-2.0）只用于跨语言校验。
+- [pandas](https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html) 3.0.5（[BSD-3-Clause](https://github.com/pandas-dev/pandas/blob/main/LICENSE)）只用于离线对照。
+- JavaScript 入口负责解析参数和读写文件，匹配在 MoonBit 中完成。

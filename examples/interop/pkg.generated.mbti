@@ -1,0 +1,18 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "local/tickjoin_arrow"
+
+import {
+  "haqimi666/tickjoin",
+  "shunge/arrow",
+}
+
+// Values
+pub fn annotate(@arrow.Table, @arrow.Table, event_key? : String, event_time? : String, sample_key? : String, sample_time? : String, policy? : @tickjoin.Policy) -> @arrow.Table raise @arrow.ArrowError
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
