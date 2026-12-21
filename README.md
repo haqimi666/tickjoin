@@ -4,7 +4,39 @@
 
 TickJoin 按键和时间为每个事件选出一条采样，返回原始行号、采样时刻和时间差。默认只回看，所以这里选 A 的 100 毫秒。若只接受 3 毫秒内的读数，这次就没有匹配。调用方保留自己的表格和载荷，缺测不会被填成零。
 
-## 运行示例
+## 查询上一次采样
+
+在含有 `moon.mod` 的目录中安装 TickJoin。新建示例时，`moon.mod` 只需一行 `name = "demo/example"`。
+
+```sh
+moon add haqimi666/tickjoin@0.1.0
+```
+
+下面两个文件放在 `moon.mod` 旁。例子里只保留设备 A 的一条采样。
+
+`moon.pkg`
+
+```text
+import {
+  "haqimi666/tickjoin",
+}
+
+pkgtype(kind: "executable")
+```
+
+`main.mbt`
+
+```mbt
+fn main {
+  let data = @tickjoin.Index::new([@tickjoin.tick("A", 100)])
+  let event = @tickjoin.tick("A", 104)
+  println(data.lookup(event).unwrap().distance)
+}
+```
+
+运行 `moon run .`，输出 `4`，即 104 毫秒与 100 毫秒的差值。
+
+## 从源码运行功率示例
 
 安装 [MoonBit](https://www.moonbitlang.com/download/)，然后从源码运行。
 
@@ -23,7 +55,7 @@ A gap [104, 105) ms
 A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 ```
 
-[示例数据](examples/power/main.mbt)里第 0 行和第 3 行都是 A 在 105 毫秒的读数。回看时保留后录入的第 3 行。行号从 0 开始。这些合成数据展示采样时刻的匹配，单个读数不能表示整个任务的能耗。
+[示例数据](https://github.com/haqimi666/tickjoin/blob/main/examples/power/main.mbt)里第 0 行和第 3 行都是 A 在 105 毫秒的读数。回看时保留后录入的第 3 行。行号从 0 开始。这些合成数据展示采样时刻的匹配，单个读数不能表示整个任务的能耗。
 
 想直接改变时间限制，可以用[离线工作台](https://github.com/haqimi666/tickjoin/tree/main/lab)。在 `lab` 目录运行 `python build.py`，用浏览器打开 `_build/TickJoin.html`。点选一条事件，在“回看”和“最近”之间切换，时间轴会标出选中行及其时间差。也可以采集本页的定时器和帧回调，查找下一次回调。
 
@@ -46,7 +78,7 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 
 `index.explain` 返回严格早于、正好同刻和严格晚于事件的原始行信息。只有 `result` 为 `Ok` 时才能使用它匹配到的行。缺测可能是找不到键、所需方向没有候选、排除同刻后没有候选，或候选超过时间限制。超过时间限制时还会返回被拒绝的那一行和实际时间差。
 
-对一批事件，`index.profile` 汇总距离分布。`counts` 可以分别数出早于、同刻、晚于的匹配数，以及每种缺测数。`min_tolerance` 给出至少匹配指定条数所需的最小时间差上限。缺少对应设备的采样时，放宽时差也无济于事。[可运行的例子](guide.mbt.md)展示了这个区别。
+对一批事件，`index.profile` 汇总距离分布。`counts` 可以分别数出早于、同刻、晚于的匹配数，以及每种缺测数。`min_tolerance` 给出至少匹配指定条数所需的最小时间差上限。缺少对应设备的采样时，放宽时差也无济于事。[可运行的例子](https://github.com/haqimi666/tickjoin/blob/main/guide.mbt.md)展示了这个区别。
 
 ## 一段时间内的有效读数
 
@@ -77,52 +109,23 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 
 `Stream` 接收乱序事件和采样。两边各自报告一个已收齐的时间。假如事件发生在 20 毫秒，按最近值匹配、最多相差 4 毫秒且等距选晚，即使已有 16 毫秒的候选，仍要等采样端确认 24 毫秒及以前的记录已收齐。此时若补到一条 24 毫秒的采样，结果就会改变。回看模式只需等两边都收到 20 毫秒。
 
-`advance` 每次只返回新确认的事件，按时间、原始事件行排序。超过容量、迟到和进度倒退分别返回错误。积压量可用 `progress()` 查看。传入 `released` 还能得知哪些原始采样可以释放。在消费本批结果之后再删除相应数据。参见[乱序日志示例和内存边界](stream.mbt.md)，或运行 `moon run examples/live`。
+`advance` 每次只返回新确认的事件，按时间、原始事件行排序。超过容量、迟到和进度倒退分别返回错误。积压量可用 `progress()` 查看。传入 `released` 还能得知哪些原始采样可以释放。在消费本批结果之后再删除相应数据。参见[乱序日志示例和内存边界](https://github.com/haqimi666/tickjoin/blob/main/stream.mbt.md)，或运行 `moon run examples/live`。
 
-## 接入其他程序
+## 使用本地源码
 
-核心库只依赖 MoonBit 标准库。使用本地源码时，在 `tickjoin` 旁新建同级目录 `demo`，放入下面四个文件。进入 `demo` 运行 `moon run .`，应输出 `4`，即这条事件与采样之间的时间差。
-
-`demo/moon.work`
+核心库只依赖 MoonBit 标准库。调试本地改动时，把上面的示例目录放在 `tickjoin` 旁，与它同级。在示例目录的 `moon.mod` 中保留 `"haqimi666/tickjoin@0.1.0"` 依赖，另建一个 `moon.work` 指向源码。
 
 ```text
 members = [ ".", "../tickjoin" ]
 ```
 
-`demo/moon.mod`
+在示例目录运行 `moon run .`，输出仍为 `4`。
 
-```text
-name = "local/demo"
-version = "0.1.0"
-
-import {
-  "haqimi666/tickjoin@0.1.0",
-}
-```
-
-`demo/moon.pkg`
-
-```text
-import {
-  "haqimi666/tickjoin",
-}
-
-pkgtype(kind: "executable")
-```
-
-`demo/main.mbt`
-
-```mbt
-fn main {
-  let data = @tickjoin.Index::new([@tickjoin.tick("A", 100)])
-  let event = @tickjoin.tick("A", 104)
-  println(data.lookup(event).unwrap().distance)
-}
-```
+## 接入表格
 
 已有 Arrow 文件时，[列式表适配器](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/README.md)可直接给事件表加三列，记录采样行号、时间和时差。跨批次的行号可用于回查原采样表的任意列。已有 PyArrow 表时，可以只传键和时间，将匹配结果附回原表，分类和小数等载荷列无需转换。[独立对照脚本](https://github.com/haqimi666/tickjoin/blob/main/examples/interop/compare_pandas.py)可用 pandas 和 Python 整数逐行复核。文件编解码使用 [MoonArrow](https://github.com/buildliming/MoonArrow)（MIT），Python 表格接入和互操作测试使用 [PyArrow](https://arrow.apache.org/docs/python/ipc.html)（Apache-2.0）。
 
-[用法](guide.mbt.md) · [公共接口](pkg.generated.mbti)
+[用法](https://github.com/haqimi666/tickjoin/blob/main/guide.mbt.md) · [公共接口](https://github.com/haqimi666/tickjoin/blob/main/pkg.generated.mbti)
 
 ## 验证
 
@@ -137,4 +140,4 @@ JavaScript 后端需要 Node.js。逐行参考测试枚举 1,296 种四行输入
 
 ## 参考与许可
 
-[MIT](LICENSE)。对齐方向及同刻筛选参考 [pandas.merge_asof](https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html) 的公开行为。pandas 采用 [BSD 三条款许可](https://github.com/pandas-dev/pandas/blob/main/LICENSE)。TickJoin 使用 MoonBit 标准库独立实现，输入无需先排序，可自行指定等距偏好。
+[MIT](https://github.com/haqimi666/tickjoin/blob/main/LICENSE)。对齐方向及同刻筛选参考 [pandas.merge_asof](https://pandas.pydata.org/docs/reference/api/pandas.merge_asof.html) 的公开行为。pandas 采用 [BSD 三条款许可](https://github.com/pandas-dev/pandas/blob/main/LICENSE)。TickJoin 使用 MoonBit 标准库独立实现，输入无需先排序，可自行指定等距偏好。
