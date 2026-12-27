@@ -7,5 +7,5 @@ license = "MIT"
 preferred_target = "js"
 
 import {
-  "haqimi666/tickjoin@0.1.0",
+  "haqimi666/tickjoin@0.1.1",
 }

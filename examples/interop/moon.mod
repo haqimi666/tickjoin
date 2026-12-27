@@ -5,6 +5,6 @@ version = "0.1.0"
 license = "MIT"
 
 import {
-  "haqimi666/tickjoin@0.1.0",
+  "haqimi666/tickjoin@0.1.1",
   "shunge/arrow@0.2.3",
 }

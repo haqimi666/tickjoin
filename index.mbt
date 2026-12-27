@@ -1,7 +1,7 @@
 ///|
 /// An immutable snapshot of sample keys, times and original positions.
-pub struct Index {
-  priv groups : Map[String, Array[Stamp]]
+struct Index {
+  groups : Map[String, Array[Stamp]]
 }
 
 ///|

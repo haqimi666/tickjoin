@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "haqimi666/tickjoin"
 
 import {
@@ -74,9 +74,7 @@ pub struct Hit {
   distance : UInt64
 }
 
-pub struct Index {
-  // private fields
-}
+type Index
 pub fn Index::cover(Self, String, Int64, Int64, hold_for? : UInt64) -> Result[Coverage, InvalidInterval]
 pub fn Index::explain(Self, Tick, policy? : Policy) -> Explanation
 pub fn Index::lookup(Self, Tick, policy? : Policy) -> Hit?
@@ -104,9 +102,7 @@ pub struct InvalidInterval {
   stop : Int64
 }
 
-pub struct Meter {
-  // private fields
-}
+type Meter
 pub fn Meter::integrate(Self, Int64, Int64) -> Result[Integral, InvalidInterval]
 
 #derive(Eq, @debug.Debug)

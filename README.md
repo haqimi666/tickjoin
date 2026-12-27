@@ -9,7 +9,7 @@ TickJoin 按键和时间为每个事件选出一条采样，返回原始行号�
 在含有 `moon.mod` 的目录中安装 TickJoin。新建示例时，`moon.mod` 只需一行 `name = "demo/example"`。
 
 ```sh
-moon add haqimi666/tickjoin@0.1.0
+moon add haqimi666/tickjoin@0.1.1
 ```
 
 下面两个文件放在 `moon.mod` 旁。例子里只保留设备 A 的一条采样。
@@ -113,7 +113,7 @@ A [100, 113) ms -> 864 W*ms over 12 ms, mean 72 W
 
 ## 使用本地源码
 
-核心库只依赖 MoonBit 标准库。调试本地改动时，把上面的示例目录放在 `tickjoin` 旁，与它同级。在示例目录的 `moon.mod` 中保留 `"haqimi666/tickjoin@0.1.0"` 依赖，另建一个 `moon.work` 指向源码。
+核心库只依赖 MoonBit 标准库。调试本地改动时，把上面的示例目录放在 `tickjoin` 旁，与它同级。在示例目录的 `moon.mod` 中保留 `"haqimi666/tickjoin@0.1.1"` 依赖，另建一个 `moon.work` 指向源码。
 
 ```text
 members = [ ".", "../tickjoin" ]
@@ -129,8 +129,12 @@ members = [ ".", "../tickjoin" ]
 
 ## 验证
 
+在仓库根目录运行。以下命令已用 `moonc 1.0.0-rc3` 验证。
+
 ```sh
+moon version --all
 moon check --deny-warn
+moon build
 moon test
 moon test --target js
 moon bench --release

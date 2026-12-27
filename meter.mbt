@@ -11,8 +11,8 @@ priv struct Reading {
 
 ///|
 /// An immutable integral index for repeated windows of one key.
-pub struct Meter {
-  priv readings : Array[Reading]
+struct Meter {
+  readings : Array[Reading]
 }
 
 ///|
